@@ -162,7 +162,7 @@ export type HistoryItem = {
 
 export type PlaygroundResult = {
   id: string;
-  object: "chat.completion";
+  object: "chat.completion" | "response";
   model: string;
   choices: Array<{
     index: number;

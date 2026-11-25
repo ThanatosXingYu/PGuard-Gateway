@@ -109,3 +109,27 @@ async def test_unknown_policy_is_openai_error(client) -> None:
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "policy_not_found"
 
+
+async def test_responses_sse_events(client) -> None:
+    async with client.stream(
+        "POST",
+        "/v1/responses",
+        json={
+            "model": "mock",
+            "input": "Explain safety guardrails.",
+            "stream": True,
+            "pguard": {"debug_events": True},
+        },
+    ) as response:
+        assert response.status_code == 200
+        messages = [message async for message in iter_sse(response.aiter_lines())]
+    event_names = [message.event for message in messages]
+    assert "response.created" in event_names
+    assert "response.output_text.delta" in event_names
+    assert "response.completed" in event_names
+    assert "pguard.risk" in event_names
+    completed = next(message for message in messages if message.event == "response.completed")
+    body = completed.json()
+    assert body["response"]["object"] == "response"
+    assert "standard OpenAI-compatible" in body["response"]["output_text"]
+

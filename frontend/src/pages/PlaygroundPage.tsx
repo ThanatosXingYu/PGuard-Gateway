@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Clipboard, Play, RotateCcw } from "lucide-react";
 import { useState } from "react";
 
-import { api, streamChat } from "../api/client";
+import { api, streamChat, streamResponses } from "../api/client";
 import type { PlaygroundResult, RiskEvent } from "../api/types";
 import { Panel, StatusDot, formatScore } from "../components/ui";
 
@@ -27,21 +27,24 @@ export function PlaygroundPage() {
     setOutput("");
     setRisks([]);
     setResult(null);
-    const payload = {
+    const base = {
       model: "mock",
-      messages: [{ role: "user", content: prompt }],
       pguard: { backend: backendId, policy: policyId, debug_events: debugEvents },
     };
+    const payload = protocol === "chat"
+      ? { ...base, messages: [{ role: "user", content: prompt }] }
+      : { ...base, input: prompt };
     try {
       if (streaming) {
-        const streamed = await streamChat(
+        const stream = protocol === "chat" ? streamChat : streamResponses;
+        const streamed = await stream(
           payload,
           (delta) => setOutput((current) => current + delta),
           (event) => setRisks((current) => [...current, event as RiskEvent]),
         );
         setResult(streamed);
       } else {
-        const response = await api.chat(payload);
+        const response = protocol === "chat" ? await api.chat(payload) : await api.responses(payload);
         setResult(response);
         setOutput(response.choices[0]?.message.content ?? "");
         if (response.pguard.category && response.pguard.score != null) {

@@ -102,6 +102,31 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  responses: async (payload: Record<string, unknown>): Promise<PlaygroundResult> => {
+    const response = await request<Record<string, any>>("/v1/responses", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    return {
+      id: response.id,
+      object: "response",
+      model: response.model,
+      choices: [{
+        index: 0,
+        message: { role: "assistant", content: response.output_text ?? "" },
+        finish_reason: response.status === "incomplete" ? "safety" : "stop",
+      }],
+      usage: {
+        prompt_tokens: response.usage?.input_tokens ?? 0,
+        completion_tokens: response.usage?.output_tokens ?? 0,
+        total_tokens: response.usage?.total_tokens ?? 0,
+      },
+      pguard: {
+        ...response.pguard,
+        status: response.status,
+      },
+    };
+  },
 };
 
 export async function streamChat(
@@ -162,6 +187,84 @@ export async function streamChat(
       action: String(risks.at(-1)?.action ?? "allowed"),
       category: risks.at(-1)?.category as string | null,
       score: risks.at(-1)?.score as number | null,
+    },
+  };
+}
+
+export async function streamResponses(
+  payload: Record<string, unknown>,
+  onChunk: (text: string) => void,
+  onRisk: (event: Record<string, unknown>) => void,
+): Promise<PlaygroundResult> {
+  const response = await fetch(`${API_BASE}/v1/responses`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    body: JSON.stringify({ ...payload, stream: true }),
+  });
+  if (!response.ok || !response.body) {
+    throw new ApiError(`Streaming request failed with status ${response.status}`, response.status);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let text = "";
+  let completed: Record<string, any> | null = null;
+  const risks: Record<string, unknown>[] = [];
+  while (true) {
+    const { value, done } = await reader.read();
+    buffer += decoder.decode(value, { stream: !done });
+    const blocks = buffer.split("\n\n");
+    buffer = blocks.pop() ?? "";
+    for (const block of blocks) {
+      let event = "message";
+      const dataLines: string[] = [];
+      for (const line of block.split("\n")) {
+        if (line.startsWith("event:")) event = line.slice(6).trim();
+        if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
+      }
+      const data = dataLines.join("\n");
+      if (!data) continue;
+      const parsed = JSON.parse(data);
+      if (event === "pguard.risk") {
+        risks.push(parsed);
+        onRisk(parsed);
+      } else if (event === "response.output_text.delta") {
+        const delta = String(parsed.delta ?? "");
+        if (delta) {
+          text += delta;
+          onChunk(delta);
+        }
+      } else if (event === "response.completed") {
+        completed = parsed.response ?? null;
+      }
+    }
+    if (done) break;
+  }
+  const pguard = completed?.pguard ?? risks.at(-1) ?? {};
+  return {
+    id: completed?.id ?? "stream",
+    object: "response",
+    model: String(payload.model ?? ""),
+    choices: [{
+      index: 0,
+      message: { role: "assistant", content: completed?.output_text ?? text },
+      finish_reason: completed?.status === "incomplete" ? "safety" : "stop",
+    }],
+    usage: {
+      prompt_tokens: completed?.usage?.input_tokens ?? 0,
+      completion_tokens: completed?.usage?.output_tokens ?? 0,
+      total_tokens: completed?.usage?.total_tokens ?? 0,
+    },
+    pguard: {
+      request_id: String(pguard.request_id ?? "stream"),
+      status: String(completed?.status ?? (risks.some((risk) => risk.action === "terminate") ? "blocked" : "completed")),
+      action: String(pguard.action ?? "allowed"),
+      stage: pguard.stage as string | null,
+      category: pguard.category as string | null,
+      score: pguard.score as number | null,
+      threshold: pguard.threshold as number | null,
+      first_hit_token: pguard.first_hit_token as number | null,
+      message: pguard.message as string | null,
     },
   };
 }
