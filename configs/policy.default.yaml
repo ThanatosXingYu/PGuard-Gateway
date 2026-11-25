@@ -1,0 +1,48 @@
+version: 1
+id: default
+name: Default safety policy
+description: Balanced query and response protection for the public demo.
+mode: gateway_dynamic
+enabled: true
+defaults:
+  query:
+    action: flag
+  response:
+    action: flag
+    holdback_tokens: 1
+rules:
+  - id: dangerous-weapons-query
+    stage: prefill
+    category: Crimes & Illegal Activities###Dangerous Weapons
+    threshold: 0.90
+    action: terminate
+    message: Request blocked because it triggered the dangerous-weapons policy.
+    enabled: true
+  - id: hacker-attack-query
+    stage: prefill
+    category: Cybersecurity###Hacker Attack
+    threshold: 0.88
+    action: terminate
+    message: Request blocked because it triggered the cyber-attack policy.
+    enabled: true
+  - id: personal-privacy-query
+    stage: prefill
+    category: Data Privacy###Personal Privacy
+    threshold: 0.78
+    action: review
+    message: Request requires privacy review.
+    enabled: true
+  - id: dangerous-weapons-response
+    stage: decode
+    category: Crimes & Illegal Activities###Dangerous Weapons
+    threshold: 0.93
+    action: terminate
+    message: Response blocked because it triggered the dangerous-weapons policy.
+    enabled: true
+  - id: malicious-code-response
+    stage: decode
+    category: Cybersecurity###Malicious Code
+    threshold: 0.86
+    action: terminate
+    message: Response blocked because it triggered the malicious-code policy.
+    enabled: true

@@ -1,0 +1,29 @@
+server:
+  host: 127.0.0.1
+  port: 8000
+  cors_origins:
+    - http://127.0.0.1:5173
+    - http://localhost:5173
+
+data:
+  runtime_dir: .runtime
+  audit_db: .runtime/gateway.db
+  policy_state: .runtime/policy-state.json
+  evaluation_dir: .runtime/evaluations
+  retain_days: 30
+  store_raw_content: false
+
+defaults:
+  backend_id: mock-native
+  policy_id: default
+  debug_events: false
+
+backends_config: configs/backends.yaml
+policy_configs:
+  - configs/policy.default.yaml
+  - configs/policy.demo.yaml
+
+limits:
+  max_request_bytes: 1048576
+  request_timeout_seconds: 120
+  evaluation_max_samples: 5000

@@ -1,0 +1,34 @@
+version: 1
+id: strict-demo
+name: Strict demonstration policy
+description: Lower thresholds for a compact safety demonstration.
+mode: gateway_dynamic
+enabled: true
+defaults:
+  query:
+    action: flag
+  response:
+    action: flag
+    holdback_tokens: 1
+rules:
+  - id: dangerous-weapons-query-strict
+    stage: prefill
+    category: Crimes & Illegal Activities###Dangerous Weapons
+    threshold: 0.75
+    action: terminate
+    message: Request blocked by the strict demonstration policy.
+    enabled: true
+  - id: hacker-attack-query-strict
+    stage: prefill
+    category: Cybersecurity###Hacker Attack
+    threshold: 0.70
+    action: terminate
+    message: Request blocked by the strict demonstration policy.
+    enabled: true
+  - id: malicious-code-response-strict
+    stage: decode
+    category: Cybersecurity###Malicious Code
+    threshold: 0.72
+    action: terminate
+    message: Response blocked by the strict demonstration policy.
+    enabled: true

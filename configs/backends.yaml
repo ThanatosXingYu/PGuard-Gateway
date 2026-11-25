@@ -1,0 +1,9 @@
+backends:
+  mock-native:
+    type: mock_guard
+    label: Deterministic PGuard demo
+    model: pguard-mock-qwen3.5-9b
+    variant: seq
+    guard_head: mock-native-ema
+    native_streaming: true
+    interrupt_policy: false
