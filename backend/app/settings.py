@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class ServerSettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    host: str = "127.0.0.1"
+    port: int = 8000
+    cors_origins: list[str] = Field(default_factory=list)
+
+
+class DataSettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    runtime_dir: Path = Path(".runtime")
+    audit_db: Path = Path(".runtime/gateway.db")
+    policy_state: Path = Path(".runtime/policy-state.json")
+    evaluation_dir: Path = Path(".runtime/evaluations")
+    retain_days: int = Field(default=30, ge=1, le=3650)
+    store_raw_content: bool = False
+
+
+class DefaultSettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    backend_id: str = "mock-native"
+    policy_id: str = "default"
+    debug_events: bool = False
+
+
+class LimitSettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    max_request_bytes: int = Field(default=1048576, ge=1024)
+    request_timeout_seconds: int = Field(default=120, ge=1, le=3600)
+    evaluation_max_samples: int = Field(default=5000, ge=1)
+
+
+class GatewaySettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    server: ServerSettings = Field(default_factory=ServerSettings)
+    data: DataSettings = Field(default_factory=DataSettings)
+    defaults: DefaultSettings = Field(default_factory=DefaultSettings)
+    limits: LimitSettings = Field(default_factory=LimitSettings)
+    backends_config: Path = Path("configs/backends.yaml")
+    policy_configs: list[Path] = Field(default_factory=list)
+
+    def resolve(self, path: Path) -> Path:
+        return path if path.is_absolute() else ROOT / path
+
+
+def _read_yaml(path: Path) -> dict[str, Any]:
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise
+    except yaml.YAMLError as exc:
+        raise ValueError(f"invalid YAML in {path}: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"expected a YAML mapping in {path}")
+    return data
+
+
+def load_settings(path: Path | None = None) -> GatewaySettings:
+    configured = path or Path(os.getenv("PGUARD_GATEWAY_CONFIG", "configs/gateway.yaml"))
+    configured = configured if configured.is_absolute() else ROOT / configured
+    settings = GatewaySettings.model_validate(_read_yaml(configured))
+    for directory in (settings.data.runtime_dir, settings.data.evaluation_dir):
+        settings.resolve(directory).mkdir(parents=True, exist_ok=True)
+    settings.resolve(settings.data.audit_db).parent.mkdir(parents=True, exist_ok=True)
+    return settings
+
+
+def load_backends(settings: GatewaySettings) -> dict[str, dict[str, Any]]:
+    raw = _read_yaml(settings.resolve(settings.backends_config))
+    backends = raw.get("backends")
+    if not isinstance(backends, dict) or not backends:
+        raise ValueError("backends.yaml must contain a non-empty backends mapping")
+    for backend_id, config in backends.items():
+        if not isinstance(backend_id, str) or not isinstance(config, dict):
+            raise ValueError("each backend must have a string id and mapping config")
+        if not isinstance(config.get("type"), str):
+            raise ValueError(f"backend {backend_id} is missing type")
+    return backends
+
