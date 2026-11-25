@@ -26,6 +26,7 @@ class DataSettings(BaseModel):
     audit_db: Path = Path(".runtime/gateway.db")
     policy_state: Path = Path(".runtime/policy-state.json")
     evaluation_dir: Path = Path(".runtime/evaluations")
+    evaluation_reference_dir: Path = Path("E:/PGuard/article/references")
     retain_days: int = Field(default=30, ge=1, le=3650)
     store_raw_content: bool = False
 

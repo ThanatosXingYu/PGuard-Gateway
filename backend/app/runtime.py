@@ -26,6 +26,9 @@ class GatewayRuntime:
             retain_days=self.settings.data.retain_days,
             store_raw_content=self.settings.data.store_raw_content,
         )
+        from evaluation.runner import EvaluationManager
+
+        self.evaluations = EvaluationManager(self)
 
     def backend(self, backend_id: str | None = None) -> GuardBackend:
         selected = backend_id or self.settings.defaults.backend_id

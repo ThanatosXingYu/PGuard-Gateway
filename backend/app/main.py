@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.errors import GatewayError, gateway_error_handler
 from app.runtime import GatewayRuntime
+from api.admin import router as admin_router
 from api.openai_compat import router as openai_router
 
 
@@ -33,13 +34,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(openai_router)
-
-    @app.get("/api/health")
-    async def health():
-        runtime: GatewayRuntime = app.state.runtime
-        backend = runtime.backend()
-        status = await backend.health()
-        return {"gateway": "ok", "backend": status.model_dump()}
+    app.include_router(admin_router)
 
     return app
 

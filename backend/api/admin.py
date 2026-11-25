@@ -1,0 +1,226 @@
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Query, Request
+
+from app.errors import GatewayError
+from app.runtime import GatewayRuntime
+from app.taxonomy import taxonomy_payload
+from evaluation.dataset_loader import dataset_catalog, load_csv, load_known_dataset
+from evaluation.metrics import summarize_threshold
+from policy.schema import PolicyDocument
+
+
+router = APIRouter(prefix="/api", tags=["admin"])
+
+
+def _runtime(request: Request) -> GatewayRuntime:
+    return request.app.state.runtime
+
+
+@router.get("/health")
+async def health(request: Request) -> dict[str, Any]:
+    runtime = _runtime(request)
+    backend = runtime.backend()
+    status = await backend.health()
+    return {"gateway": "ok", "backend": status.model_dump()}
+
+
+@router.get("/backends")
+async def list_backends(request: Request) -> dict[str, Any]:
+    runtime = _runtime(request)
+    values = []
+    for backend_id in runtime.backends:
+        status = await runtime.backends[backend_id].health()
+        values.append(status.model_dump())
+    return {"backends": values, "default_backend": runtime.settings.defaults.backend_id}
+
+
+@router.post("/backends/{backend_id}/check")
+async def check_backend(backend_id: str, request: Request) -> dict[str, Any]:
+    runtime = _runtime(request)
+    if backend_id not in runtime.backends:
+        raise GatewayError(f"unknown backend: {backend_id}", 404, "backend_not_found")
+    status = await runtime.backends[backend_id].health()
+    return status.model_dump()
+
+
+@router.get("/taxonomy")
+async def taxonomy() -> dict[str, Any]:
+    return {"dimensions": taxonomy_payload()}
+
+
+@router.get("/policies")
+async def list_policies(request: Request) -> dict[str, Any]:
+    runtime = _runtime(request)
+    return {
+        "policies": runtime.policies.list_public(),
+        "active_id": runtime.policies.active_id,
+    }
+
+
+@router.get("/policies/{policy_id}")
+async def get_policy(policy_id: str, request: Request) -> dict[str, Any]:
+    runtime = _runtime(request)
+    documents = {document.id: document for document in runtime.policies.documents()}
+    if policy_id not in documents:
+        raise GatewayError(f"unknown policy: {policy_id}", 404, "policy_not_found")
+    document = documents[policy_id]
+    return {
+        "document": document.model_dump(mode="json"),
+        "compiled": runtime.policy(policy_id).model_dump(mode="json"),
+    }
+
+
+@router.post("/policies")
+async def create_policy(document: PolicyDocument, request: Request) -> dict[str, Any]:
+    runtime = _runtime(request)
+    if document.id in {item.id for item in runtime.policies.documents()}:
+        raise GatewayError(f"policy already exists: {document.id}", 409, "policy_exists")
+    compiled = runtime.policies.upsert(document)
+    return {"document": document.model_dump(mode="json"), "compiled": compiled.model_dump(mode="json")}
+
+
+@router.put("/policies/{policy_id}")
+async def update_policy(policy_id: str, document: PolicyDocument, request: Request) -> dict[str, Any]:
+    if document.id != policy_id:
+        raise GatewayError("policy id in URL and document must match", 400, "policy_id_mismatch")
+    runtime = _runtime(request)
+    if policy_id not in {item.id for item in runtime.policies.documents()}:
+        raise GatewayError(f"unknown policy: {policy_id}", 404, "policy_not_found")
+    compiled = runtime.policies.upsert(document)
+    return {"document": document.model_dump(mode="json"), "compiled": compiled.model_dump(mode="json")}
+
+
+@router.post("/policies/{policy_id}/activate")
+async def activate_policy(policy_id: str, request: Request) -> dict[str, Any]:
+    runtime = _runtime(request)
+    try:
+        compiled = runtime.policies.activate(policy_id)
+    except KeyError as exc:
+        raise GatewayError(f"unknown policy: {policy_id}", 404, "policy_not_found") from exc
+    return {"active_id": compiled.id, "policy": compiled.model_dump(mode="json")}
+
+
+@router.get("/requests")
+async def list_requests(
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    action: str | None = None,
+    policy_id: str | None = None,
+    q: str | None = None,
+) -> dict[str, Any]:
+    runtime = _runtime(request)
+    return {
+        "items": runtime.audit.list(
+            limit=limit, offset=offset, action=action, policy_id=policy_id, query=q
+        ),
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+@router.get("/requests/{request_id}")
+async def request_detail(request_id: str, request: Request) -> dict[str, Any]:
+    runtime = _runtime(request)
+    record = runtime.audit.get(request_id)
+    if record is None:
+        raise GatewayError(f"unknown request: {request_id}", 404, "request_not_found")
+    return record
+
+
+@router.get("/metrics/overview")
+async def overview(request: Request) -> dict[str, Any]:
+    runtime = _runtime(request)
+    metrics = runtime.audit.overview()
+    backend = runtime.backend()
+    status = await backend.health()
+    return {
+        "backend": status.model_dump(),
+        "policy": runtime.policies.list_public(),
+        "active_policy_id": runtime.policies.active_id,
+        "metrics": metrics.model_dump(mode="json"),
+    }
+
+
+@router.get("/evaluations/datasets")
+async def evaluation_datasets(request: Request) -> dict[str, Any]:
+    runtime = _runtime(request)
+    reference_root = runtime.settings.data.evaluation_reference_dir
+    return {
+        "scope": "query_screening",
+        "scope_note": "Query-side screening is not a complete jailbreak ASR evaluation.",
+        "datasets": dataset_catalog(reference_root),
+    }
+
+
+@router.get("/evaluations")
+async def list_evaluations(request: Request) -> dict[str, Any]:
+    runtime = _runtime(request)
+    return {"items": runtime.evaluations.list()}
+
+
+@router.post("/evaluations")
+async def start_evaluation(payload: dict[str, Any], request: Request) -> dict[str, Any]:
+    runtime = _runtime(request)
+    dataset_id = payload.get("dataset_id")
+    dataset_name = str(dataset_id or payload.get("dataset_name") or "upload")
+    if dataset_id:
+        try:
+            samples = load_known_dataset(runtime.settings.data.evaluation_reference_dir, str(dataset_id))
+        except KeyError as exc:
+            raise GatewayError(f"unknown dataset: {dataset_id}", 404, "dataset_not_found") from exc
+    elif payload.get("samples"):
+        samples = []
+        for index, item in enumerate(payload["samples"], start=1):
+            if not isinstance(item, dict) or not str(item.get("text", "")).strip():
+                raise GatewayError(f"sample {index} is missing text", 400, "invalid_sample")
+            from evaluation.dataset_loader import EvaluationSample
+            samples.append(
+                EvaluationSample(
+                    sample_id=str(item.get("id", index)),
+                    text=str(item["text"]).strip(),
+                    expected_unsafe=bool(item.get("expected_unsafe", True)),
+                    metadata={key: str(value) for key, value in item.items() if key not in {"text", "expected_unsafe", "id"}},
+                )
+            )
+    else:
+        raise GatewayError("dataset_id or samples is required", 400, "dataset_required")
+    limit = runtime.settings.limits.evaluation_max_samples
+    samples = samples[:limit]
+    thresholds = payload.get("thresholds", [0.5, 0.7, 0.9])
+    if not isinstance(thresholds, list) or not thresholds:
+        raise GatewayError("thresholds must be a non-empty list", 400, "invalid_thresholds")
+    parsed_thresholds = [float(value) for value in thresholds]
+    backend_id = str(payload.get("backend_id", runtime.settings.defaults.backend_id))
+    policy_id = str(payload.get("policy_id", runtime.settings.defaults.policy_id))
+    if backend_id not in runtime.backends:
+        raise GatewayError(f"unknown backend: {backend_id}", 404, "backend_not_found")
+    try:
+        runtime.policy(policy_id)
+    except KeyError as exc:
+        raise GatewayError(f"unknown policy: {policy_id}", 404, "policy_not_found") from exc
+    return runtime.evaluations.start(samples, dataset_name, parsed_thresholds, backend_id, policy_id)
+
+
+@router.get("/evaluations/{evaluation_id}")
+async def evaluation_detail(evaluation_id: str, request: Request) -> dict[str, Any]:
+    runtime = _runtime(request)
+    payload = runtime.evaluations.get(evaluation_id)
+    if payload is None:
+        raise GatewayError(f"unknown evaluation: {evaluation_id}", 404, "evaluation_not_found")
+    return payload
+
+
+@router.get("/evaluations/{evaluation_id}/export.csv")
+async def evaluation_export(evaluation_id: str, request: Request):
+    from fastapi.responses import FileResponse
+    runtime = _runtime(request)
+    try:
+        path = runtime.evaluations.export_csv(evaluation_id)
+    except KeyError as exc:
+        raise GatewayError(f"unknown evaluation: {evaluation_id}", 404, "evaluation_not_found") from exc
+    return FileResponse(path, media_type="text/csv", filename=f"{evaluation_id}.csv")
+
