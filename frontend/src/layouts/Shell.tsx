@@ -9,16 +9,20 @@ import {
   Languages,
   MessageSquareText,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   SlidersHorizontal,
   Settings2,
 } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
+import { useState } from "react";
 import { useAuth } from "../auth";
 import { useI18n } from "../i18n";
 
 export function Shell() {
   const { username, logout } = useAuth();
   const { t, toggleLanguage, language } = useI18n();
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("pguard.sidebar") === "collapsed");
   const groups = [
     {
       label: t("operations"),
@@ -49,12 +53,17 @@ export function Shell() {
     },
   ];
   return (
-    <div className="shell">
+    <div className={collapsed ? "shell collapsed" : "shell"}>
       <aside className="sidebar">
         <div className="brand">
           <span className="brand-mark"><Activity size={18} /></span>
           <span>PGuard</span>
           <span className="brand-sub">Gateway</span>
+          <button className="sidebar-collapse" title={collapsed ? t("expandSidebar") : t("collapseSidebar")} onClick={() => {
+            const next = !collapsed;
+            setCollapsed(next);
+            localStorage.setItem("pguard.sidebar", next ? "collapsed" : "expanded");
+          }}>{collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}</button>
         </div>
         <nav className="nav">
           {groups.map((group) => (

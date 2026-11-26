@@ -28,6 +28,7 @@ button { cursor: pointer; }
 a { color: inherit; }
 
 .shell { min-height: 100vh; display: grid; grid-template-columns: 222px minmax(0, 1fr); }
+.shell.collapsed { grid-template-columns: 72px minmax(0, 1fr); }
 .sidebar {
   position: sticky; top: 0; height: 100vh; padding: 24px 14px 18px;
   display: flex; flex-direction: column; gap: 28px;
@@ -36,6 +37,15 @@ a { color: inherit; }
 .brand { display: flex; align-items: center; gap: 9px; padding: 0 10px; font-weight: 700; letter-spacing: .01em; }
 .brand-mark { display: grid; place-items: center; width: 27px; height: 27px; border-radius: 6px; background: #d5f5eb; color: #116d61; }
 .brand-sub { color: #7f8d8c; font-size: 12px; font-weight: 500; }
+.sidebar-collapse { display: grid; place-items: center; margin-left: auto; width: 27px; height: 27px; border: 1px solid #34403e; border-radius: 4px; background: transparent; color: #98aaa6; }
+.sidebar-collapse:hover { color: #d7eee7; border-color: #6b8f86; }
+.shell.collapsed .brand { justify-content: center; padding-inline: 0; }
+.shell.collapsed .brand > span:not(.brand-mark),
+.shell.collapsed .nav-group-label,
+.shell.collapsed .nav-item span,
+.shell.collapsed .sidebar-foot { display: none; }
+.shell.collapsed .sidebar-collapse { margin-left: 0; }
+.shell.collapsed .nav-item { justify-content: center; padding-inline: 0; }
 .nav { display: flex; flex-direction: column; gap: 4px; }
 .nav-group { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
 .nav-group-label { padding: 7px 10px 4px; color: #687775; font-size: 10px; letter-spacing: .1em; font-weight: 700; text-transform: uppercase; }
@@ -185,6 +195,7 @@ td.mono, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monos
   .nav-item { justify-content: center; padding: 8px 4px; font-size: 11px; }
   .nav-item svg { display: none; }
   .sidebar-foot { display: none; }
+  .sidebar-collapse { display: none; }
   .nav-group { margin: 0; }
   .nav-group-label { display: none; }
   .nav-group { display: contents; }
