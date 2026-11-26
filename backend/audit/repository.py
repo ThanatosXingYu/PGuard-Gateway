@@ -109,6 +109,25 @@ class AuditRepository:
             ).fetchall()
         return [self._row(row) for row in rows]
 
+    def count(self, action: str | None = None, policy_id: str | None = None, query: str | None = None) -> int:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if action:
+            clauses.append("action = ?")
+            params.append(action)
+        if policy_id:
+            clauses.append("policy_id = ?")
+            params.append(policy_id)
+        if query:
+            clauses.append("request_id LIKE ?")
+            params.append(f"%{query}%")
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as connection:
+            row = connection.execute(
+                f"SELECT COUNT(*) AS count FROM requests {where}", params
+            ).fetchone()
+        return int(row["count"] or 0)
+
     def get(self, request_id: str) -> dict[str, Any] | None:
         with self._connect() as connection:
             row = connection.execute("SELECT * FROM requests WHERE request_id = ?", (request_id,)).fetchone()

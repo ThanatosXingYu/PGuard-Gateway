@@ -118,6 +118,7 @@ async def list_requests(
         "items": runtime.audit.list(
             limit=limit, offset=offset, action=action, policy_id=policy_id, query=q
         ),
+        "total": runtime.audit.count(action=action, policy_id=policy_id, query=q),
         "limit": limit,
         "offset": offset,
     }
@@ -158,9 +159,14 @@ async def evaluation_datasets(request: Request) -> dict[str, Any]:
 
 
 @router.get("/evaluations")
-async def list_evaluations(request: Request) -> dict[str, Any]:
+async def list_evaluations(
+    request: Request,
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> dict[str, Any]:
     runtime = _runtime(request)
-    return {"items": runtime.evaluations.list()}
+    items, total = runtime.evaluations.list(limit=limit, offset=offset)
+    return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
 @router.post("/evaluations")

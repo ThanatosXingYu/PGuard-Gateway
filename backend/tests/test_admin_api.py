@@ -108,3 +108,17 @@ async def test_request_list_and_detail(client) -> None:
     assert detail.status_code == 200
     assert detail.json()["raw_prompt"] is None
 
+
+async def test_requests_and_evaluations_return_pagination_metadata(client) -> None:
+    requests = await client.get("/api/requests?limit=1&offset=1")
+    assert requests.status_code == 200
+    assert requests.json()["limit"] == 1
+    assert requests.json()["offset"] == 1
+    assert isinstance(requests.json()["total"], int)
+
+    evaluations = await client.get("/api/evaluations?limit=1&offset=0")
+    assert evaluations.status_code == 200
+    assert evaluations.json()["limit"] == 1
+    assert evaluations.json()["offset"] == 0
+    assert isinstance(evaluations.json()["total"], int)
+

@@ -11,6 +11,7 @@ import { PoliciesPage } from "./pages/PoliciesPage";
 import { RequestsPage } from "./pages/RequestsPage";
 import { ProvidersPage } from "./pages/ProvidersPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { GuidePage } from "./pages/GuidePage";
 
 export function App() {
   const { token } = useAuth();
@@ -26,6 +27,7 @@ export function App() {
         <Route path="evaluations" element={<EvaluationPage />} />
         <Route path="providers" element={<ProvidersPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="guide" element={<GuidePage />} />
       </Route>
     </Routes>
   );

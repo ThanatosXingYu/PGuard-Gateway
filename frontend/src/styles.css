@@ -150,6 +150,14 @@ td.mono, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monos
 .segmented button:last-child { border-right: 0; }
 .segmented button.active { background: #e2f2ed; color: #176a5d; font-weight: 600; }
 .page-footnote { color: var(--muted); font-size: 11px; line-height: 1.5; padding-top: 4px; }
+.guide-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.guide-step { display: flex; gap: 10px; align-items: flex-start; min-height: 54px; }
+.guide-step-icon { display: grid; place-items: center; flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%; color: var(--teal); background: var(--teal-soft); }
+.guide-step p { color: #53605f; font-size: 13px; line-height: 1.55; }
+.guide-tips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.guide-tips p { padding: 12px; border-left: 3px solid var(--amber); background: #fffaf1; color: #5b503d; font-size: 12px; line-height: 1.5; }
+.guide-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pagination { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 6px 0 12px; color: var(--muted); font-size: 11px; }
 .login-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--sidebar); }
 .login-language { position: fixed; top: 18px; right: 20px; }
 .login-language .icon-button { display: inline-flex; gap: 6px; width: auto; padding: 0 9px; }
@@ -166,6 +174,7 @@ td.mono, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monos
   .main { padding: 20px; }
   .grid.two, .workbench, .split { grid-template-columns: 1fr; }
   .grid.metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .guide-grid, .guide-tips { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 620px) {

@@ -144,6 +144,12 @@ export type EvaluationTask = {
   }>;
 };
 
+export type PageInfo = {
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 export type HistoryItem = {
   request_id: string;
   created_at: string;

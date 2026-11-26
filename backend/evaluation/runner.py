@@ -43,7 +43,7 @@ class EvaluationManager:
             return None
         return json.loads(path.read_text(encoding="utf-8"))
 
-    def list(self) -> list[dict[str, Any]]:
+    def list(self, limit: int = 20, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
         items = []
         for path in sorted(self.directory.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
             try:
@@ -59,7 +59,8 @@ class EvaluationManager:
                     "summary": payload.get("summary"),
                 }
             )
-        return items
+        total = len(items)
+        return items[offset:offset + limit], total
 
     def start(
         self,

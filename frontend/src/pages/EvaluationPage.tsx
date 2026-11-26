@@ -10,10 +10,16 @@ import { useI18n } from "../i18n";
 export function EvaluationPage() {
   const { t, value } = useI18n();
   const datasets = useQuery({ queryKey: ["datasets"], queryFn: api.datasets });
-  const history = useQuery({ queryKey: ["evaluations"], queryFn: api.evaluations, refetchInterval: 4_000 });
   const [datasetId, setDatasetId] = useState("jbb-harmful");
   const [threshold, setThreshold] = useState("0.5");
   const [selected, setSelected] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const pageSize = 10;
+  const history = useQuery({
+    queryKey: ["evaluations", page],
+    queryFn: () => api.evaluations(`?limit=${pageSize}&offset=${page * pageSize}`),
+    refetchInterval: 4_000,
+  });
   const detail = useQuery({
     queryKey: ["evaluation", selected],
     queryFn: () => api.evaluation(selected!),
@@ -28,6 +34,8 @@ export function EvaluationPage() {
     onSuccess: (task) => setSelected(task.id),
   });
   const selectedTask: EvaluationTask | undefined = detail.data;
+  const total = history.data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <div className="page">
@@ -64,6 +72,11 @@ export function EvaluationPage() {
             </div>
             <p className="page-footnote" style={{ marginTop: 12 }}>{t("queryOnlyNote")}</p>
           </Panel>
+          <div className="pagination">
+            <button className="button" disabled={page === 0} onClick={() => setPage((current) => current - 1)}>{t("previousPage")}</button>
+            <span>{t("page")} {page + 1} {t("pageOf")} {pageCount} · {total} {t("items")}</span>
+            <button className="button" disabled={page + 1 >= pageCount} onClick={() => setPage((current) => current + 1)}>{t("nextPage")}</button>
+          </div>
 
           <Panel title={t("evaluationRuns")} aside={<span>{history.data?.items.length ?? 0}</span>}>
             <div className="table-wrap">

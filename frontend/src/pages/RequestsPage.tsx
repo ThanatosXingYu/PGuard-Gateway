@@ -12,17 +12,23 @@ export function RequestsPage() {
   const [search, setSearch] = useState("");
   const [action, setAction] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const pageSize = 20;
   const params = new URLSearchParams();
   if (search) params.set("q", search);
   if (action) params.set("action", action);
+  params.set("limit", String(pageSize));
+  params.set("offset", String(page * pageSize));
   const suffix = params.toString() ? "?" + params.toString() : "";
-  const list = useQuery({ queryKey: ["requests", search, action], queryFn: () => api.requests(suffix) });
+  const list = useQuery({ queryKey: ["requests", search, action, page], queryFn: () => api.requests(suffix) });
   const detail = useQuery({
     queryKey: ["request", selected],
     queryFn: () => api.requestDetail(selected!),
     enabled: Boolean(selected),
   });
   const current: RequestRecord | undefined = detail.data ?? list.data?.items.find((item) => item.request_id === selected);
+  const total = list.data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   return (
     <div className="page">
@@ -40,11 +46,11 @@ export function RequestsPage() {
             <div className="toolbar">
               <div className="field" style={{ flex: 2 }}>
                 <label>{t("filterId")}</label>
-                <div className="inline"><Search size={14} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="req_..." /></div>
+                <div className="inline"><Search size={14} /><input value={search} onChange={(event) => { setPage(0); setSearch(event.target.value); }} placeholder="req_..." /></div>
               </div>
               <div className="field">
                 <label>{t("action")}</label>
-                <select value={action} onChange={(event) => setAction(event.target.value)}>
+                <select value={action} onChange={(event) => { setPage(0); setAction(event.target.value); }}>
                   <option value="">{t("allActions")}</option>
                   <option value="terminate">{value("terminate")}</option>
                   <option value="review">{value("review")}</option>
@@ -54,6 +60,11 @@ export function RequestsPage() {
               </div>
             </div>
           </Panel>
+          <div className="pagination">
+            <button className="button" disabled={page === 0} onClick={() => setPage((current) => current - 1)}>{t("previousPage")}</button>
+            <span>{t("page")} {page + 1} {t("pageOf")} {pageCount} · {total} {t("items")}</span>
+            <button className="button" disabled={page + 1 >= pageCount} onClick={() => setPage((current) => current + 1)}>{t("nextPage")}</button>
+          </div>
           {list.isError && <div className="error-box">{list.error.message}</div>}
           <Panel title={t("requestHistory")} aside={<span>{list.data?.items.length ?? 0}</span>}>
             <div className="table-wrap">

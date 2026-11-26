@@ -88,13 +88,13 @@ export const api = {
     request<{ active_id: string; policy: Record<string, unknown> }>(`/api/policies/${id}/activate`, {
       method: "POST",
     }),
-  requests: (params = "") => request<{ items: RequestRecord[] }>(`/api/requests${params}`),
+  requests: (params = "") => request<{ items: RequestRecord[]; total: number; limit: number; offset: number }>(`/api/requests${params}`),
   requestDetail: (id: string) => request<RequestRecord>(`/api/requests/${id}`),
   taxonomy: () =>
     request<{ dimensions: Array<{ name: string; categories: string[] }> }>("/api/taxonomy"),
   datasets: () =>
     request<{ scope: string; scope_note: string; datasets: DatasetInfo[] }>("/api/evaluations/datasets"),
-  evaluations: () => request<{ items: EvaluationTask[] }>("/api/evaluations"),
+  evaluations: (params = "") => request<{ items: EvaluationTask[]; total: number; limit: number; offset: number }>(`/api/evaluations${params}`),
   evaluation: (id: string) => request<EvaluationTask>(`/api/evaluations/${id}`),
   startEvaluation: (payload: Record<string, unknown>) =>
     request<EvaluationTask>("/api/evaluations", {

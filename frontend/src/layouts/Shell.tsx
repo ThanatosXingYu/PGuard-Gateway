@@ -1,6 +1,7 @@
 import {
   Activity,
   Beaker,
+  BookOpen,
   Blocks,
   Cloud,
   Gauge,
@@ -23,6 +24,7 @@ export function Shell() {
       label: t("operations"),
       items: [
         { to: "/", label: t("overview"), icon: Gauge, end: true },
+        { to: "/guide", label: t("tutorial"), icon: BookOpen },
         { to: "/playground", label: t("playground"), icon: MessageSquareText },
         { to: "/requests", label: t("requests"), icon: History },
       ],
