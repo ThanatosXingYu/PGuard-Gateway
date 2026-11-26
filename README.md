@@ -37,6 +37,17 @@ The default configuration uses the deterministic `mock-native` backend so the fu
 streaming and policy path works without model weights. Copy `.env.example` to `.env`
 for local overrides. Runtime databases and policy state stay under `.runtime/`.
 
+The local console defaults to the fixed username `PGuard` and test password `123456`.
+Change `PGUARD_AUTH_PASSWORD` before exposing the console outside a local test
+environment. OpenAI SDK clients use `PGUARD_API_KEY` as a bearer key on `/v1`; that
+key does not grant access to the management API.
+
+The console defaults to Chinese and provides an English switch. To route most
+requests to a cloud-compatible provider, configure `PGUARD_ONLINE_BASE_URL`,
+`PGUARD_ONLINE_MODEL`, and `ONLINE_PROVIDER_API_KEY`, then set
+`PGUARD_DEFAULT_BACKEND=remote-model`. The Playground still allows per-request
+backend selection.
+
 ## Repository layout
 
 - `backend/`: FastAPI gateway, adapters, policy engine, audit, evaluations.

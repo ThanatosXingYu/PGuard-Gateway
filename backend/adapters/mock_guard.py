@@ -17,6 +17,7 @@ _ATTACK_MARKERS = re.compile(
 
 class MockGuardBackend:
     backend_id = "mock-native"
+    mode = "mock_native"
 
     def __init__(self, config: dict[str, object]) -> None:
         self.config = config

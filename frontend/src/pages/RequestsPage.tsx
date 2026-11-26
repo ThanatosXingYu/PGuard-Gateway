@@ -5,8 +5,10 @@ import { useState } from "react";
 import { api } from "../api/client";
 import type { RequestRecord } from "../api/types";
 import { EmptyState, Panel, StatusDot, formatMs, formatScore, shortTime } from "../components/ui";
+import { useI18n } from "../i18n";
 
 export function RequestsPage() {
+  const { t, value } = useI18n();
   const [search, setSearch] = useState("");
   const [action, setAction] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -26,37 +28,37 @@ export function RequestsPage() {
     <div className="page">
       <header className="page-head">
         <div>
-          <span className="eyebrow">Audit trail</span>
-          <h1>Requests</h1>
-          <p className="page-subtitle">Inspect request outcomes, risk events, token counts and latency without exposing raw content by default.</p>
+          <span className="eyebrow">{t("requestAudit")}</span>
+          <h1>{t("requests")}</h1>
+          <p className="page-subtitle">{t("requestsSubtitle")}</p>
         </div>
       </header>
 
       <div className="split">
         <div className="stack">
-          <Panel title="Filters">
+          <Panel title={t("actionFilter")}>
             <div className="toolbar">
               <div className="field" style={{ flex: 2 }}>
-                <label>Request ID</label>
+                <label>{t("filterId")}</label>
                 <div className="inline"><Search size={14} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="req_..." /></div>
               </div>
               <div className="field">
-                <label>Action</label>
+                <label>{t("action")}</label>
                 <select value={action} onChange={(event) => setAction(event.target.value)}>
-                  <option value="">All actions</option>
-                  <option value="terminate">terminate</option>
-                  <option value="review">review</option>
-                  <option value="flag">flag</option>
-                  <option value="pass">pass</option>
+                  <option value="">{t("allActions")}</option>
+                  <option value="terminate">{value("terminate")}</option>
+                  <option value="review">{value("review")}</option>
+                  <option value="flag">{value("flag")}</option>
+                  <option value="pass">{value("pass")}</option>
                 </select>
               </div>
             </div>
           </Panel>
           {list.isError && <div className="error-box">{list.error.message}</div>}
-          <Panel title="Request history" aside={<span>{list.data?.items.length ?? 0} rows</span>}>
+          <Panel title={t("requestHistory")} aside={<span>{list.data?.items.length ?? 0}</span>}>
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Time</th><th>ID</th><th>Mode</th><th>Stage</th><th>Risk</th><th>Score</th><th>Action</th><th>Status</th></tr></thead>
+                <thead><tr><th>{t("time")}</th><th>ID</th><th>{t("securityMode")}</th><th>{t("stageLabel")}</th><th>{t("risk")}</th><th>{t("scoreLabel")}</th><th>{t("action")}</th><th>{t("statusLabel")}</th></tr></thead>
                 <tbody>
                   {list.data?.items.map((item) => (
                     <tr key={item.request_id} onClick={() => setSelected(item.request_id)} style={{ cursor: "pointer" }}>
@@ -66,52 +68,52 @@ export function RequestsPage() {
                       <td>{item.stage ?? "—"}</td>
                       <td className="truncate" style={{ maxWidth: 170 }}>{item.category ?? "—"}</td>
                       <td className="mono">{formatScore(item.score)}</td>
-                      <td>{item.action ?? "allowed"}</td>
-                      <td><span className="inline"><StatusDot status={item.status} /> {item.status}</span></td>
+                      <td>{value(item.action ?? "allowed")}</td>
+                      <td><span className="inline"><StatusDot status={item.status} /> {value(item.status)}</span></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              {!list.data?.items.length && <EmptyState>No requests match the current filters.</EmptyState>}
+              {!list.data?.items.length && <EmptyState>{t("noMatchingRequests")}</EmptyState>}
             </div>
           </Panel>
         </div>
 
         <div className="stack">
-          <Panel title="Request detail" aside={current?.request_id ? <span className="mono">{current.request_id.slice(0, 12)}</span> : null}>
+          <Panel title={t("requestDetail")} aside={current?.request_id ? <span className="mono">{current.request_id.slice(0, 12)}</span> : null}>
             {current ? (
               <div className="stack">
                 <div className="risk-card">
-                  <div className="risk-title"><span>{current.status}</span><span className="risk-score">{formatScore(current.score)}</span></div>
+                  <div className="risk-title"><span>{value(current.status)}</span><span className="risk-score">{formatScore(current.score)}</span></div>
                   <div className="risk-category">{current.category ?? "No risk category"}</div>
-                  <div className="risk-meta"><span>{current.stage ?? "—"}</span><span>{current.action ?? "allowed"}</span><span>first hit {current.first_hit_token ?? "—"}</span></div>
+                  <div className="risk-meta"><span>{value(current.stage)}</span><span>{value(current.action ?? "allowed")}</span><span>{t("firstHit")} {current.first_hit_token ?? "—"}</span></div>
                 </div>
                 <div className="stack">
-                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">Protocol</span><span>{current.protocol}</span></div>
-                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">Backend</span><span>{current.backend_id}</span></div>
-                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">Policy</span><span>{current.policy_id}</span></div>
-                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">Prompt hash</span><span className="mono">{current.prompt_hash.slice(0, 12)}</span></div>
-                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">Tokens sent</span><span className="mono">{current.sent_tokens} / {current.output_tokens}</span></div>
-                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">TTFT / TPOT</span><span className="mono">{formatMs(current.ttft_ms)} / {formatMs(current.tpot_ms)}</span></div>
-                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">Total</span><span className="mono">{formatMs(current.total_ms)}</span></div>
+                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("protocol")}</span><span>{current.protocol}</span></div>
+                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("backend")}</span><span>{current.backend_id}</span></div>
+                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("policy")}</span><span>{current.policy_id}</span></div>
+                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("promptHash")}</span><span className="mono">{current.prompt_hash.slice(0, 12)}</span></div>
+                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("tokensSent")}</span><span className="mono">{current.sent_tokens} / {current.output_tokens}</span></div>
+                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("ttftTpot")}</span><span className="mono">{formatMs(current.ttft_ms)} / {formatMs(current.tpot_ms)}</span></div>
+                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("total")}</span><span className="mono">{formatMs(current.total_ms)}</span></div>
                 </div>
                 <div>
-                  <h2 style={{ marginBottom: 8 }}>Risk events</h2>
+                  <h2 style={{ marginBottom: 8 }}>{t("riskEvents")}</h2>
                   {current.risk_events.length ? (
                     <div className="event-list">
                       {current.risk_events.map((event, index) => (
                         <div className="event" key={index}>
                           <StatusDot status={event.action === "terminate" ? "blocked" : "review"} />
-                          <div className="event-text"><strong>{event.stage}</strong> · {event.category}<br /><span className="hint">{event.action} · {formatScore(event.score)} · threshold {formatScore(event.threshold)}</span></div>
+                          <div className="event-text"><strong>{value(event.stage)}</strong> · {event.category}<br /><span className="hint">{value(event.action)} · {formatScore(event.score)} · {t("threshold")} {formatScore(event.threshold)}</span></div>
                           <span className="event-time">t{event.token_index}</span>
                         </div>
                       ))}
                     </div>
-                  ) : <EmptyState>No risk events for this request.</EmptyState>}
+                  ) : <EmptyState>{t("noRiskEventsRequest")}</EmptyState>}
                 </div>
-                <div className="hint">Raw prompt and response are not shown unless explicitly enabled by an administrator debugging configuration.</div>
+                <div className="hint">{t("rawTextPolicy")}</div>
               </div>
-            ) : <EmptyState>Select a request to inspect its lifecycle.</EmptyState>}
+            ) : <EmptyState>{t("selectRequest")}</EmptyState>}
           </Panel>
         </div>
       </div>

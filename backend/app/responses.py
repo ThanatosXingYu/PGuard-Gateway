@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 from app.gateway import GenerationResult
+from policy.schema import Action
 
 
 def chat_completion_payload(result: GenerationResult) -> dict[str, Any]:
@@ -33,7 +34,11 @@ def chat_completion_payload(result: GenerationResult) -> dict[str, Any]:
                     "content": result.text,
                     "tool_calls": result.tool_calls or None,
                 },
-                "finish_reason": "safety" if result.blocked else "stop",
+                "finish_reason": (
+                    "safety"
+                    if result.blocked and result.record.action is not Action.REPLACE
+                    else "stop"
+                ),
             }
         ],
         "usage": result.usage.model_dump(),
@@ -69,7 +74,11 @@ def responses_payload(result: GenerationResult) -> dict[str, Any]:
                 "id": f"msg_{uuid.uuid4().hex}",
                 "type": "message",
                 "role": "assistant",
-                "status": "incomplete" if result.blocked else "completed",
+                "status": (
+                    "incomplete"
+                    if result.blocked and result.record.action is not Action.REPLACE
+                    else "completed"
+                ),
                 "content": [
                     {
                         "type": "output_text",
@@ -83,7 +92,11 @@ def responses_payload(result: GenerationResult) -> dict[str, Any]:
         "id": response_id,
         "object": "response",
         "created_at": int(datetime.now(timezone.utc).timestamp()),
-        "status": "incomplete" if result.blocked else "completed",
+        "status": (
+            "incomplete"
+            if result.blocked and result.record.action is not Action.REPLACE
+            else "completed"
+        ),
         "model": result.record.model,
         "output": output,
         "output_text": result.text,

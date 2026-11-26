@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.errors import GatewayError
+from app.auth import current_session
 from app.runtime import GatewayRuntime
 from app.taxonomy import taxonomy_payload
 from evaluation.dataset_loader import dataset_catalog, load_csv, load_known_dataset
@@ -12,7 +13,7 @@ from evaluation.metrics import summarize_threshold
 from policy.schema import PolicyDocument
 
 
-router = APIRouter(prefix="/api", tags=["admin"])
+router = APIRouter(prefix="/api", tags=["admin"], dependencies=[Depends(current_session)])
 
 
 def _runtime(request: Request) -> GatewayRuntime:

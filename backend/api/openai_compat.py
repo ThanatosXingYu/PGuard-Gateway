@@ -4,10 +4,11 @@ import json
 import time
 from typing import Any
 
-from fastapi import APIRouter, Header, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
 
 from app.errors import GatewayError
+from app.auth import api_client_or_session
 from app.gateway import (
     GatewayEvent,
     GenerationResult,
@@ -28,7 +29,7 @@ from app.responses import (
 from streaming.sse_parser import encode_sse
 
 
-router = APIRouter(prefix="/v1", tags=["openai-compatible"])
+router = APIRouter(prefix="/v1", tags=["openai-compatible"], dependencies=[Depends(api_client_or_session)])
 
 
 def _runtime(request: Request) -> GatewayRuntime:
@@ -42,7 +43,12 @@ def choose_context(
     policy_header: str | None,
 ) -> tuple[str, str]:
     backend_id = backend_header or (pguard.backend if pguard else None) or runtime.settings.defaults.backend_id
-    policy_id = policy_header or (pguard.policy if pguard else None) or runtime.settings.defaults.policy_id
+    policy_id = (
+        policy_header
+        or (pguard.policy if pguard else None)
+        or runtime.policies.active_id
+        or runtime.settings.defaults.policy_id
+    )
     if backend_id not in runtime.backends:
         raise GatewayError(f"unknown backend: {backend_id}", 404, "backend_not_found")
     try:

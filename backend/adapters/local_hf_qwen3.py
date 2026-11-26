@@ -18,6 +18,7 @@ class LocalHFQwen3Backend:
     """
 
     backend_id = "local-hf-qwen3"
+    mode = "hf_local"
 
     def __init__(self, backend_id: str, config: dict[str, object]) -> None:
         self.backend_id = backend_id

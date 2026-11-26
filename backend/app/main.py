@@ -7,13 +7,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.errors import GatewayError, gateway_error_handler
+from app.auth import AuthManager
 from app.runtime import GatewayRuntime
+from api.auth import router as auth_router
 from api.admin import router as admin_router
 from api.openai_compat import router as openai_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.auth = AuthManager()
     app.state.runtime = GatewayRuntime()
     yield
 
@@ -35,6 +38,7 @@ def create_app() -> FastAPI:
     )
     app.include_router(openai_router)
     app.include_router(admin_router)
+    app.include_router(auth_router)
 
     return app
 

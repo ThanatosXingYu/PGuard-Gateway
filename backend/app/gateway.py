@@ -176,7 +176,11 @@ class GenerationSession:
             input_tokens=self.usage.prompt_tokens,
             output_tokens=self.usage.completion_tokens or self.sent_tokens,
             sent_tokens=self.sent_tokens,
-            status="blocked" if self.blocked else "completed",
+            status=(
+                "replaced"
+                if hit is not None and hit.rule.action is Action.REPLACE
+                else "blocked" if self.blocked else "completed"
+            ),
             risk_events=self.risk_events,
         )
         apply_latency(record, elapsed, record.output_tokens, ttft)
@@ -214,6 +218,21 @@ async def stream_backend(
                 if hit.rule.stage is Stage.DECODE:
                     holdback.discard()
                 yield event, None
+                if hit.rule.action is Action.REPLACE and hit.rule.message:
+                    session.blocked = False
+                    session.add_text(hit.rule.message)
+                    yield (
+                        GatewayEvent(
+                            type="text",
+                            request_id=request.request_id,
+                            payload={
+                                "text": hit.rule.message,
+                                "token_index": int(event.payload.get("token_index", 0)),
+                                "replacement": True,
+                            },
+                        ),
+                        None,
+                    )
                 break
             yield event, None
         elif event.type == "text":
@@ -253,10 +272,7 @@ async def stream_backend(
                 )
                 , None
             )
-    try:
-        mode = (await backend.health()).mode
-    except Exception:
-        mode = "proxy"
+    mode = getattr(backend, "mode", "proxy")
     record = session.finish_record(request.backend_id, mode)
     result = GenerationResult(
         request_id=request.request_id,

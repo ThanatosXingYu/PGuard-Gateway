@@ -85,6 +85,7 @@ class OpenAICompatibleBackend:
         self.timeout = float(timeout or config.get("timeout_seconds", 120))
         self.kind = str(config.get("type"))
         self.native = self.kind == "native_sglang_pguard"
+        self.mode = "native_sglang" if self.native else "proxy"
 
     @property
     def headers(self) -> dict[str, str]:

@@ -8,6 +8,7 @@ import type {
   PolicySummary,
   RequestRecord,
 } from "./types";
+import { getSessionToken } from "../auth";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
@@ -23,14 +24,17 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getSessionToken();
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {}),
     },
   });
   if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event("pguard:unauthorized"));
     let message = `Request failed with status ${response.status}`;
     let code: string | undefined;
     try {
@@ -136,10 +140,15 @@ export async function streamChat(
 ): Promise<PlaygroundResult> {
   const response = await fetch(`${API_BASE}/v1/chat/completions`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      ...(getSessionToken() ? { Authorization: `Bearer ${getSessionToken()}` } : {}),
+    },
     body: JSON.stringify({ ...payload, stream: true }),
   });
   if (!response.ok || !response.body) {
+    if (response.status === 401) window.dispatchEvent(new Event("pguard:unauthorized"));
     throw new ApiError(`Streaming request failed with status ${response.status}`, response.status);
   }
   const reader = response.body.getReader();
@@ -198,10 +207,15 @@ export async function streamResponses(
 ): Promise<PlaygroundResult> {
   const response = await fetch(`${API_BASE}/v1/responses`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+      ...(getSessionToken() ? { Authorization: `Bearer ${getSessionToken()}` } : {}),
+    },
     body: JSON.stringify({ ...payload, stream: true }),
   });
   if (!response.ok || !response.body) {
+    if (response.status === 401) window.dispatchEvent(new Event("pguard:unauthorized"));
     throw new ApiError(`Streaming request failed with status ${response.status}`, response.status);
   }
   const reader = response.body.getReader();

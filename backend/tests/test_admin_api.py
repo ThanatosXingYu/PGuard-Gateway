@@ -13,6 +13,8 @@ from app.main import app
 async def client():
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as value:
+            login = await value.post("/api/auth/login", json={"username": "PGuard", "password": "123456"})
+            value.headers["Authorization"] = f"Bearer {login.json()['token']}"
             yield value
 
 

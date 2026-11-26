@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -74,9 +75,14 @@ def _read_yaml(path: Path) -> dict[str, Any]:
 
 
 def load_settings(path: Path | None = None) -> GatewaySettings:
+    load_dotenv(ROOT / ".env", override=False)
     configured = path or Path(os.getenv("PGUARD_GATEWAY_CONFIG", "configs/gateway.yaml"))
     configured = configured if configured.is_absolute() else ROOT / configured
     settings = GatewaySettings.model_validate(_read_yaml(configured))
+    if os.getenv("PGUARD_DEFAULT_BACKEND"):
+        settings.defaults.backend_id = os.environ["PGUARD_DEFAULT_BACKEND"].strip()
+    if os.getenv("PGUARD_DEFAULT_POLICY"):
+        settings.defaults.policy_id = os.environ["PGUARD_DEFAULT_POLICY"].strip()
     for directory in (settings.data.runtime_dir, settings.data.evaluation_dir):
         settings.resolve(directory).mkdir(parents=True, exist_ok=True)
     settings.resolve(settings.data.audit_db).parent.mkdir(parents=True, exist_ok=True)

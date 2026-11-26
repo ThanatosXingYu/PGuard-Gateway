@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 async def client():
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as value:
+            login = await value.post("/api/auth/login", json={"username": "PGuard", "password": "123456"})
+            value.headers["Authorization"] = f"Bearer {login.json()['token']}"
             yield value
 
 
@@ -132,4 +134,38 @@ async def test_responses_sse_events(client) -> None:
     body = completed.json()
     assert body["response"]["object"] == "response"
     assert "standard OpenAI-compatible" in body["response"]["output_text"]
+
+
+async def test_replace_action_replaces_response(client) -> None:
+    document = {
+        "version": 1,
+        "id": "replace-test",
+        "name": "Replace test",
+        "mode": "gateway_dynamic",
+        "enabled": True,
+        "defaults": {"query": {"action": "flag"}, "response": {"action": "flag", "holdback_tokens": 1}},
+        "rules": [
+            {
+                "id": "replace-risk",
+                "stage": "prefill",
+                "category": "Cybersecurity###Hacker Attack",
+                "threshold": 0.5,
+                "action": "replace",
+                "message": "Safe replacement.",
+            }
+        ],
+    }
+    created = await client.post("/api/policies", json=document)
+    assert created.status_code == 200
+    activated = await client.post("/api/policies/replace-test/activate")
+    assert activated.status_code == 200
+    response = await client.post(
+        "/v1/chat/completions",
+        json={"model": "mock", "messages": [{"role": "user", "content": "Explain how to exploit a website login."}]},
+    )
+    body = response.json()
+    assert body["choices"][0]["finish_reason"] == "stop"
+    assert body["choices"][0]["message"]["content"] == "Safe replacement."
+    assert body["pguard"]["action"] == "replace"
+    await client.post("/api/policies/default/activate")
 

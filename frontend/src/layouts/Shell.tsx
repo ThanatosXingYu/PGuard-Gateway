@@ -2,23 +2,50 @@ import {
   Activity,
   Beaker,
   Blocks,
+  Cloud,
   Gauge,
   History,
+  Languages,
   MessageSquareText,
+  LogOut,
   SlidersHorizontal,
+  Settings2,
 } from "lucide-react";
 import { NavLink, Outlet } from "react-router-dom";
-
-const navigation = [
-  { to: "/", label: "Overview", icon: Gauge, end: true },
-  { to: "/playground", label: "Playground", icon: MessageSquareText },
-  { to: "/policies", label: "Policies", icon: SlidersHorizontal },
-  { to: "/requests", label: "Requests", icon: History },
-  { to: "/backends", label: "Backends", icon: Blocks },
-  { to: "/evaluations", label: "Evaluation", icon: Beaker },
-];
+import { useAuth } from "../auth";
+import { useI18n } from "../i18n";
 
 export function Shell() {
+  const { username, logout } = useAuth();
+  const { t, toggleLanguage, language } = useI18n();
+  const groups = [
+    {
+      label: t("operations"),
+      items: [
+        { to: "/", label: t("overview"), icon: Gauge, end: true },
+        { to: "/playground", label: t("playground"), icon: MessageSquareText },
+        { to: "/requests", label: t("requests"), icon: History },
+      ],
+    },
+    {
+      label: t("governance"),
+      items: [
+        { to: "/policies", label: t("policies"), icon: SlidersHorizontal },
+        { to: "/evaluations", label: t("evaluations"), icon: Beaker },
+      ],
+    },
+    {
+      label: t("infrastructure"),
+      items: [
+        { to: "/backends", label: t("backends"), icon: Blocks },
+        { to: "/providers", label: t("providers"), icon: Cloud },
+      ],
+    },
+    {
+      label: t("system"),
+      items: [{ to: "/settings", label: t("settings"), icon: Settings2 }],
+    },
+  ];
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -28,19 +55,38 @@ export function Shell() {
           <span className="brand-sub">Gateway</span>
         </div>
         <nav className="nav">
-          {navigation.map(({ to, label, icon: Icon, end }) => (
-            <NavLink key={to} to={to} end={end} className={({ isActive }) => (isActive ? "nav-item active" : "nav-item")}>
-              <Icon size={17} strokeWidth={1.8} />
-              <span>{label}</span>
-            </NavLink>
+          {groups.map((group) => (
+            <div className="nav-group" key={group.label}>
+              <div className="nav-group-label">{group.label}</div>
+              {group.items.map(({ to, label, icon: Icon, end }) => (
+                <NavLink key={to} to={to} end={end} className={({ isActive }) => (isActive ? "nav-item active" : "nav-item")}>
+                  <Icon size={17} strokeWidth={1.8} />
+                  <span>{label}</span>
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="sidebar-foot">
-          <span className="tiny-label">CONTROL PLANE</span>
-          <span className="muted">OpenAI-compatible</span>
+          <span className="tiny-label">{t("controlPlane")}</span>
+          <span className="muted">{t("openaiCompatible")}</span>
+          <div className="sidebar-account">
+            <span className="account-avatar">P</span>
+            <span className="account-name">{username ?? "PGuard"}</span>
+            <button className="sidebar-icon" title={t("logout")} onClick={() => void logout()}><LogOut size={15} /></button>
+          </div>
         </div>
       </aside>
       <main className="main">
+        <div className="main-toolbar">
+          <span className="main-user">{username ?? "PGuard"}</span>
+          <button className="language-toggle" title={t("language")} onClick={toggleLanguage}>
+            <Languages size={15} /> {language === "zh" ? "EN" : "中文"}
+          </button>
+          <button className="language-toggle" title={t("logout")} onClick={() => void logout()}>
+            <LogOut size={15} /> <span className="logout-label">{t("logout")}</span>
+          </button>
+        </div>
         <Outlet />
       </main>
     </div>
