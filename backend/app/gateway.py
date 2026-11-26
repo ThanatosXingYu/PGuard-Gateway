@@ -253,9 +253,10 @@ async def stream_backend(
                 )
                 , None
             )
-    mode = "mock_native"
-    if request.backend_id == "local-hf-qwen3":
-        mode = "hf_local"
+    try:
+        mode = (await backend.health()).mode
+    except Exception:
+        mode = "proxy"
     record = session.finish_record(request.backend_id, mode)
     result = GenerationResult(
         request_id=request.request_id,

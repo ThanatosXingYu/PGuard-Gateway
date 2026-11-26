@@ -43,13 +43,16 @@ export function PoliciesPage() {
   }, [detail.data]);
 
   const save = useMutation({
-    mutationFn: (document: PolicyDocument) =>
-      document.id === selected ? api.updatePolicy(selected, document) : api.createPolicy(document),
-    onSuccess: async () => {
+    mutationFn: async (document: PolicyDocument) => {
+      const exists = Boolean(list.data?.policies.some((policy) => policy.id === document.id));
+      return exists ? api.updatePolicy(document.id, document) : api.createPolicy(document);
+    },
+    onSuccess: async ({ document }) => {
+      setSelected(document.id);
       setMessage("Policy saved. Activate it to apply hot updates.");
       setError(null);
       await queryClient.invalidateQueries({ queryKey: ["policies"] });
-      await queryClient.invalidateQueries({ queryKey: ["policy", selected] });
+      await queryClient.invalidateQueries({ queryKey: ["policy", document.id] });
     },
     onError: (caught: Error) => setError(caught.message),
   });

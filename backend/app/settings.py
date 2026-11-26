@@ -93,5 +93,39 @@ def load_backends(settings: GatewaySettings) -> dict[str, dict[str, Any]]:
             raise ValueError("each backend must have a string id and mapping config")
         if not isinstance(config.get("type"), str):
             raise ValueError(f"backend {backend_id} is missing type")
+    local_qwen_url = os.getenv("PGUARD_LOCAL_QWEN_BASE_URL", "").strip()
+    if local_qwen_url and "local-qwen" not in backends:
+        backends["local-qwen"] = {
+            "type": "local_openai_compatible",
+            "label": "Local Qwen service",
+            "base_url": local_qwen_url,
+            "api_key_env": "LOCAL_QWEN_API_KEY",
+            "model": os.getenv("PGUARD_LOCAL_QWEN_MODEL", "Qwen3-8B-AWQ"),
+            "timeout_seconds": 120,
+        }
+    native_url = os.getenv("PGUARD_NATIVE_PGUARD_BASE_URL", "").strip()
+    if native_url and "native-pguard" not in backends:
+        backends["native-pguard"] = {
+            "type": "native_sglang_pguard",
+            "label": "SGLang plus PGuard",
+            "base_url": native_url,
+            "api_key_env": "LOCAL_QWEN_API_KEY",
+            "model": os.getenv("PGUARD_NATIVE_PGUARD_MODEL", "Qwen3.5-9B"),
+            "variant": os.getenv("PGUARD_NATIVE_PGUARD_VARIANT", "seq"),
+            "guard_head": os.getenv("PGUARD_NATIVE_GUARD_HEAD", "PGuard-EMA-Qwen3.5-9B"),
+            "native_streaming": True,
+            "interrupt_policy": True,
+            "timeout_seconds": 120,
+        }
+    online_url = os.getenv("PGUARD_ONLINE_BASE_URL", "").strip()
+    if online_url and "remote-model" not in backends:
+        backends["remote-model"] = {
+            "type": "remote_openai_compatible",
+            "label": "Remote OpenAI-compatible provider",
+            "base_url": online_url,
+            "api_key_env": "ONLINE_PROVIDER_API_KEY",
+            "model": os.getenv("PGUARD_ONLINE_MODEL", "provider-model"),
+            "timeout_seconds": 120,
+        }
     return backends
 

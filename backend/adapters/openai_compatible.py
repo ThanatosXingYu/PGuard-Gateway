@@ -47,6 +47,32 @@ def _guard_scores(row: Any) -> dict[str, float]:
     return {category: score for category, score in zip(RISK_CATEGORIES, values)}
 
 
+def _risk_event(
+    request: NormalizedGenerationRequest,
+    row: Any,
+    *,
+    stage: Stage,
+    token_index: int,
+) -> GatewayEvent | None:
+    scores = _guard_scores(row)
+    if not scores:
+        return None
+    category, score = max(scores.items(), key=lambda item: item[1])
+    return GatewayEvent(
+        type="risk",
+        request_id=request.request_id,
+        payload={
+            "stage": stage.value,
+            "token_index": token_index,
+            "category": category,
+            "score": score,
+            "scores": scores,
+            "policy_id": request.policy_id,
+            "debug": request.pguard.debug_events,
+        },
+    )
+
+
 class OpenAICompatibleBackend:
     backend_id = "openai-compatible"
 
@@ -99,6 +125,19 @@ class OpenAICompatibleBackend:
             raise ValueError("backend returned no choices")
         choice = choices[0]
         message = choice.get("message") or {}
+        meta = data.get("meta_info") or {}
+        guard = meta.get("guard_logits")
+        if guard is not None:
+            rows = guard if isinstance(guard, list) else [guard]
+            for row in rows:
+                event = _risk_event(
+                    request,
+                    row,
+                    stage=Stage(meta.get("stage", "prefill")),
+                    token_index=int(meta.get("token_index", 0)),
+                )
+                if event is not None:
+                    yield event
         content = message.get("content", "")
         if content:
             yield GatewayEvent(
@@ -135,12 +174,31 @@ class OpenAICompatibleBackend:
                 json=self._payload(request),
             ) as response:
                 response.raise_for_status()
+                scored = False
                 async for message in iter_sse(response.aiter_lines()):
                     if message.done:
                         break
                     data = message.json()
                     if not isinstance(data, dict):
                         continue
+                    meta = data.get("meta_info") or {}
+                    guard = meta.get("guard_logits")
+                    if guard is not None:
+                        rows = guard if isinstance(guard, list) else [guard]
+                        for row in rows:
+                            explicit_stage = meta.get("stage")
+                            stage = Stage(explicit_stage) if explicit_stage else (
+                                Stage.PREFILL if not scored else Stage.DECODE
+                            )
+                            event = _risk_event(
+                                request,
+                                row,
+                                stage=stage,
+                                token_index=int(meta.get("token_index", 0)),
+                            )
+                            if event is not None:
+                                scored = True
+                                yield event
                     choices = data.get("choices") or []
                     if choices:
                         choice = choices[0]
@@ -158,24 +216,6 @@ class OpenAICompatibleBackend:
                                 request_id=request.request_id,
                                 payload={"tool_calls": delta["tool_calls"]},
                             )
-                    meta = data.get("meta_info") or {}
-                    guard = meta.get("guard_logits")
-                    if guard is not None:
-                        rows = guard if isinstance(guard, list) else [guard]
-                        for row in rows:
-                            scores = _guard_scores(row)
-                            if scores:
-                                yield GatewayEvent(
-                                    type="risk",
-                                    request_id=request.request_id,
-                                    payload={
-                                        "stage": meta.get("stage", "decode"),
-                                        "token_index": int(meta.get("token_index", 0)),
-                                        "scores": scores,
-                                        "policy_id": request.policy_id,
-                                        "debug": request.pguard.debug_events,
-                                    },
-                                )
                     usage = data.get("usage")
                     if usage:
                         yield GatewayEvent(
