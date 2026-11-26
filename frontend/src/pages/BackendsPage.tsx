@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
+import { useState } from "react";
 
 import { api } from "../api/client";
 import type { BackendHealth } from "../api/types";
@@ -8,11 +9,15 @@ import { useI18n } from "../i18n";
 
 export function BackendsPage() {
   const { t, value } = useI18n();
+  const [lastCheck, setLastCheck] = useState<BackendHealth | null>(null);
   const queryClient = useQueryClient();
   const backends = useQuery({ queryKey: ["backends"], queryFn: api.backends });
   const check = useMutation({
     mutationFn: (id: string) => api.checkBackend(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["backends"] }),
+    onSuccess: (status) => {
+      setLastCheck(status);
+      queryClient.invalidateQueries({ queryKey: ["backends"] });
+    },
   });
   const modeLabel = (mode: BackendHealth["mode"]) => ({
     native_sglang: t("native"),
@@ -50,6 +55,12 @@ export function BackendsPage() {
                   <span className="status-pill"><StatusDot status={backend.query_scoring ? "ok" : "muted"} /> {t("queryScoring")}</span>
                 </div>
                 {backend.detail && <div className="hint">{backend.detail}</div>}
+                {lastCheck?.backend_id === backend.backend_id && (
+                  <div className={lastCheck.status === "ok" ? "success-box" : "error-box"}>
+                    {t("connectionPassed")} · {value(lastCheck.status)}
+                    {lastCheck.checked_at && <span className="hint"> · {t("checkedAt")} {new Date(lastCheck.checked_at).toLocaleTimeString()}</span>}
+                  </div>
+                )}
                 <button className="button" onClick={() => check.mutate(backend.backend_id)} disabled={check.isPending}>{t("connectionCheck")}</button>
               </div>
             </Panel>
