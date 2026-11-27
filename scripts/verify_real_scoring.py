@@ -39,7 +39,7 @@ def main():
             backend._load_scorer()
             login = client.post("/api/auth/login", json={"username": "PGuard", "password": password}).json()
             client.headers["Authorization"] = "Bearer " + login["token"]
-            health = client.post("/api/backends/real-guard/check")
+            health = client.post(f"/api/backends/{backend.backend_id}/check")
             health.raise_for_status()
             probes = health.json()["probes"]
             assert all(probes[name] == "verified" for name in ("prefill", "decode", "gateway_interrupt")), probes
