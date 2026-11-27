@@ -23,7 +23,13 @@ holdback tail before ending the stream.
 ```text
 GET    /api/health
 GET    /api/backends
+POST   /api/model-discovery
+POST   /api/backends
+PUT    /api/backends/{id}
+DELETE /api/backends/{id}
 POST   /api/backends/{id}/check
+GET    /api/preferences
+PUT    /api/preferences
 GET    /api/taxonomy
 GET    /api/policies
 GET    /api/policies/{id}

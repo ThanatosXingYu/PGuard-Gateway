@@ -42,6 +42,14 @@ Change `PGUARD_AUTH_PASSWORD` before exposing the console outside a local test
 environment. OpenAI SDK clients use `PGUARD_API_KEY` as a bearer key on `/v1`; that
 key does not grant access to the management API.
 
+## 第一次使用
+
+1. 登录后，点击首页的 **添加模型**，或在左侧打开 **模型管理**。
+2. 选择 **这台电脑** 或 **云端服务**，填写模型软件或服务商给出的接口地址和密钥。
+3. 点击 **读取可用模型**，选中模型名称。点击 **保存连接**，再点击 **检查连接**。
+4. 在模型旁点击 **试用**，发送一条消息。收到回答后点击 **查看本次请求记录**。
+5. 还没有自己的模型时，打开 **新手教程 → 先试用演示**。要练习调整规则，打开 **保护策略 → 复制为新方案**。
+
 The console defaults to Chinese and provides an English switch. To route most
 requests to a cloud-compatible provider, configure `PGUARD_ONLINE_BASE_URL`,
 `PGUARD_ONLINE_MODEL`, and `ONLINE_PROVIDER_API_KEY`, then set
