@@ -1,3 +1,6 @@
+deployment: development
+allowed_model_urls: []
+
 server:
   host: 127.0.0.1
   port: 8000
@@ -28,3 +31,7 @@ limits:
   max_request_bytes: 1048576
   request_timeout_seconds: 120
   evaluation_max_samples: 5000
+  inference_concurrency: 8
+  evaluation_concurrency: 1
+  max_output_tokens: 2048
+  max_output_bytes: 262144

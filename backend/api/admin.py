@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from typing import Any
+import logging
 import os
 
 from fastapi import APIRouter, Depends, Query, Request
 
 from app.errors import GatewayError
 from app.auth import current_session
+from app.applications import ApplicationBinding, IssuedBinding
+from app.backend_probe import probe_backend
 from app.runtime import GatewayRuntime
 from app.connections import ConnectionInput, Preferences
 from app.models import BackendHealth
@@ -18,10 +21,33 @@ from policy.schema import PolicyDocument
 
 
 router = APIRouter(prefix="/api", tags=["admin"], dependencies=[Depends(current_session)])
+logger = logging.getLogger(__name__)
 
 
 def _runtime(request: Request) -> GatewayRuntime:
     return request.app.state.runtime
+
+
+@router.get("/applications")
+async def list_applications(request: Request):
+    return {"applications": _runtime(request).applications.list()}
+
+
+@router.post("/applications", status_code=201)
+async def issue_application(binding: ApplicationBinding, request: Request):
+    runtime = _runtime(request)
+    try:
+        backend, policy = runtime.backend(binding.backend_id), runtime.policy(binding.policy_id)
+    except KeyError as exc:
+        raise GatewayError("Unknown model connection or policy", 404, "binding_not_found") from exc
+    if not policy.enabled or not policy.rules or (runtime.production and backend.mode == "mock_native"):
+        raise GatewayError("The application needs an enabled policy and scoring backend", 400, "invalid_binding")
+    return runtime.applications.issue(IssuedBinding(**binding.model_dump(), model_id=backend.model))
+
+
+@router.delete("/applications/{key_id}", status_code=204)
+async def revoke_application(key_id: str, request: Request):
+    _runtime(request).applications.revoke(key_id)
 
 
 @router.get("/playground/sample")
@@ -37,7 +63,7 @@ async def playground_sample(request: Request, exclude: str | None = None):
 async def health(request: Request) -> dict[str, Any]:
     runtime = _runtime(request)
     backend = runtime.backend()
-    status = await backend.health()
+    status = runtime.checks.get(runtime.settings.defaults.backend_id) or await backend.health()
     return {"gateway": "ok", "backend": status.model_dump()}
 
 
@@ -64,7 +90,18 @@ async def check_backend(backend_id: str, request: Request) -> dict[str, Any]:
     runtime = _runtime(request)
     if backend_id not in runtime.backends:
         raise GatewayError(f"unknown backend: {backend_id}", 404, "backend_not_found")
-    status = await runtime.backends[backend_id].health()
+    backend = runtime.backends[backend_id]
+    if not runtime.inference_slots.acquire(blocking=False):
+        raise GatewayError("Inference capacity is busy", 429, "inference_busy")
+    try:
+        status = await backend.health()
+        try:
+            status = await probe_backend(backend, status, runtime.settings.limits.request_timeout_seconds)
+        except Exception as exc:
+            logger.warning("Backend probe failed for %s (%s)", backend_id, type(exc).__name__)
+            status = status.model_copy(update={"probes": {"prefill": "failed", "decode": "failed", "gateway_interrupt": "failed"}})
+    finally:
+        runtime.inference_slots.release()
     runtime.checks[backend_id] = status
     return status.model_dump()
 
@@ -94,7 +131,8 @@ async def remove_connection(backend_id: str, request: Request):
 async def preferences(request: Request):
     runtime = _runtime(request)
     return {**runtime.connections.preferences.model_dump(), "default_backend": runtime.settings.defaults.backend_id,
-            "api_key_configured": bool(os.getenv("PGUARD_API_KEY"))}
+            "production": runtime.production,
+            "api_key_configured": not runtime.production and bool(os.getenv("PGUARD_API_KEY"))}
 
 
 @router.put("/preferences")
@@ -259,9 +297,14 @@ async def start_evaluation(payload: dict[str, Any], request: Request) -> dict[st
     limit = runtime.settings.limits.evaluation_max_samples
     samples = samples[:limit]
     thresholds = payload.get("thresholds", [0.5, 0.7, 0.9])
-    if not isinstance(thresholds, list) or not thresholds:
+    if not isinstance(thresholds, list) or not thresholds or len(thresholds) > 20:
         raise GatewayError("thresholds must be a non-empty list", 400, "invalid_thresholds")
-    parsed_thresholds = [float(value) for value in thresholds]
+    try:
+        parsed_thresholds = list(dict.fromkeys(float(value) for value in thresholds))
+        if any(not 0 <= value <= 1 for value in parsed_thresholds):
+            raise ValueError
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise GatewayError("Thresholds must be numbers from zero to one", 400, "invalid_thresholds") from exc
     backend_id = str(payload.get("backend_id", runtime.settings.defaults.backend_id))
     policy_id = str(payload.get("policy_id", runtime.settings.defaults.policy_id))
     if backend_id not in runtime.backends:

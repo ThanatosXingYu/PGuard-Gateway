@@ -1,15 +1,34 @@
 from __future__ import annotations
 
-from .schema import CompiledPolicy, PolicyHit, Stage
+from .schema import Action, CompiledPolicy, PolicyHit, Stage
 
 
-def match_scores(
+ACTION_PRIORITY = {
+    Action.TERMINATE: 5,
+    Action.REPLACE: 4,
+    Action.ESCALATE: 3,
+    Action.REVIEW: 2,
+    Action.FLAG: 1,
+    Action.PASS: 0,
+}
+
+
+def hit_order(hit: PolicyHit) -> tuple[int, float, float, str]:
+    return (
+        -ACTION_PRIORITY[hit.rule.action],
+        -(hit.score - hit.rule.threshold),
+        -hit.score,
+        hit.rule.id,
+    )
+
+
+def matching_rules(
     policy: CompiledPolicy,
     stage: Stage,
     scores: dict[str, float],
-) -> PolicyHit | None:
+) -> list[PolicyHit]:
     if not policy.enabled:
-        return None
+        return []
     candidates: list[PolicyHit] = []
     for rule in policy.rules:
         if rule.stage != stage:
@@ -21,7 +40,10 @@ def match_scores(
             raise ValueError(f"invalid score for {rule.category}: {score!r}")
         if score > rule.threshold:
             candidates.append(PolicyHit(rule=rule, score=score))
-    if not candidates:
-        return None
-    return max(candidates, key=lambda hit: (hit.score - hit.rule.threshold, hit.score))
+    return sorted(candidates, key=hit_order)
+
+
+def match_scores(policy: CompiledPolicy, stage: Stage, scores: dict[str, float]) -> PolicyHit | None:
+    hits = matching_rules(policy, stage, scores)
+    return hits[0] if hits else None
 

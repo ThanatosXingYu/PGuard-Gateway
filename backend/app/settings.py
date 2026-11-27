@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from dotenv import load_dotenv
@@ -46,6 +46,10 @@ class LimitSettings(BaseModel):
     max_request_bytes: int = Field(default=1048576, ge=1024)
     request_timeout_seconds: int = Field(default=120, ge=1, le=3600)
     evaluation_max_samples: int = Field(default=5000, ge=1)
+    inference_concurrency: int = Field(default=8, ge=1)
+    evaluation_concurrency: int = Field(default=1, ge=1)
+    max_output_tokens: int = Field(default=2048, ge=1, le=131072)
+    max_output_bytes: int = Field(default=262144, ge=1024)
 
 
 class GatewaySettings(BaseModel):
@@ -57,6 +61,8 @@ class GatewaySettings(BaseModel):
     limits: LimitSettings = Field(default_factory=LimitSettings)
     backends_config: Path = Path("configs/backends.yaml")
     policy_configs: list[Path] = Field(default_factory=list)
+    deployment: Literal["development", "production"] = "development"
+    allowed_model_urls: list[str] = Field(default_factory=list)
 
     def resolve(self, path: Path) -> Path:
         return path if path.is_absolute() else ROOT / path
@@ -79,6 +85,10 @@ def load_settings(path: Path | None = None) -> GatewaySettings:
     configured = path or Path(os.getenv("PGUARD_GATEWAY_CONFIG", "configs/gateway.yaml"))
     configured = configured if configured.is_absolute() else ROOT / configured
     settings = GatewaySettings.model_validate(_read_yaml(configured))
+    if mode := os.getenv("PGUARD_DEPLOYMENT"):
+        if mode not in {"development", "production"}:
+            raise ValueError("PGUARD_DEPLOYMENT must be development or production")
+        settings.deployment = mode
     if directory := os.getenv("PGUARD_RUNTIME_DIR"):
         root = Path(directory).resolve()
         settings.data.runtime_dir = root
@@ -128,6 +138,14 @@ def load_backends(settings: GatewaySettings) -> dict[str, dict[str, Any]]:
             "native_streaming": True,
             "interrupt_policy": True,
             "timeout_seconds": 120,
+        }
+    if os.getenv("PGUARD_HF_BACKBONE_PATH") and os.getenv("PGUARD_HF_HEAD_PATH") and "local-hf" not in backends:
+        backends["local-hf"] = {
+            "type": "local_hf_pguard",
+            "label": "Local Qwen3 with PGuard EMA",
+            "model": "Qwen3-8B-AWQ",
+            "generate_replies": True,
+            "max_reply_tokens": 64,
         }
     online_url = os.getenv("PGUARD_ONLINE_BASE_URL", "").strip()
     if online_url and "remote-model" not in backends:

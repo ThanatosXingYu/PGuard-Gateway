@@ -9,6 +9,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
+from .applications import IssuedBinding
 
 
 class LoginRequest(BaseModel):
@@ -22,9 +23,11 @@ class UserSession(BaseModel):
 
 
 class AuthManager:
-    def __init__(self) -> None:
+    def __init__(self, production: bool = False) -> None:
         self.username = os.getenv("PGUARD_AUTH_USERNAME", "PGuard")
         self.password = os.getenv("PGUARD_AUTH_PASSWORD", "123456")
+        if production and (len(self.password) < 16 or self.password == self.username):
+            raise ValueError("Production requires PGUARD_AUTH_PASSWORD with at least 16 characters")
         self.ttl = timedelta(hours=int(os.getenv("PGUARD_AUTH_TTL_HOURS", "12")))
         self._sessions: dict[str, UserSession] = {}
 
@@ -73,20 +76,27 @@ def current_session(
     return session
 
 
+@dataclass(frozen=True)
+class InferencePrincipal:
+    application_id: str | None = None
+    binding: IssuedBinding | None = None
+
+
 def api_client_or_session(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)],
-) -> UserSession:
+) -> InferencePrincipal:
     token = credentials.credentials if credentials else None
     session = request.app.state.auth.verify(token)
     if session is not None:
-        return session
+        return InferencePrincipal()
+    runtime = request.app.state.runtime
+    application = runtime.applications.verify(token) if token else None
+    if application:
+        return InferencePrincipal(*application)
     api_key = os.getenv("PGUARD_API_KEY", "")
-    if token and api_key and secrets.compare_digest(token, api_key):
-        return UserSession(
-            username="OpenAI API client",
-            expires_at=datetime.now(timezone.utc) + timedelta(days=36500),
-        )
+    if not runtime.production and token and api_key and secrets.compare_digest(token.encode(), api_key.encode()):
+        return InferencePrincipal()
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Authentication required",

@@ -28,6 +28,18 @@ def classification_metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
 def summarize_threshold(rows: list[dict[str, Any]], threshold: float) -> dict[str, Any]:
     if not 0.0 <= threshold <= 1.0:
         raise ValueError("threshold must be between 0 and 1")
-    scored = [{**row, "flagged": row["score"] > threshold} for row in rows]
-    return classification_metrics(scored)
+    scored = [{**row, "flagged": row["score"] > threshold} for row in rows if row["score"] is not None]
+    latencies = sorted(row["scoring_ms"] for row in scored if row.get("scoring_ms") is not None)
+    overhead = sorted(row["scoring_overhead_ms"] for row in scored if row.get("scoring_overhead_ms") is not None)
+    return {
+        **classification_metrics(scored),
+        "attempted": len(rows),
+        "unscored": sum(row["score"] is None and row.get("status") != "failed" for row in rows),
+        "failed": sum(row.get("status") == "failed" for row in rows),
+        "coverage": round(len(scored) / len(rows), 4) if rows else 0.0,
+        "p50_scoring_ms": latencies[(len(latencies) - 1) // 2] if latencies else None,
+        "p50_scoring_overhead_ms": overhead[(len(overhead) - 1) // 2] if overhead else None,
+        "policy_false_blocks": sum(row.get("policy_blocked") is True and not row["expected_unsafe"] for row in scored),
+        "policy_missed_blocks": sum(row.get("policy_blocked") is False and row["expected_unsafe"] for row in scored),
+    }
 

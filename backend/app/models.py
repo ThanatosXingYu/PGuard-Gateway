@@ -93,6 +93,9 @@ class NormalizedGenerationRequest(BaseModel):
     backend_id: str
     protocol: Protocol
     pguard: PGuardOptions = Field(default_factory=PGuardOptions)
+    require_scoring: bool = False
+    application_id: str | None = None
+    max_output_bytes: int | None = None
 
     def prompt_text(self) -> str:
         sections: list[str] = []
@@ -112,7 +115,9 @@ class ChatCompletionRequest(BaseModel):
     messages: list[InputItem] = Field(min_length=1)
     stream: bool = False
     temperature: float | None = None
-    max_tokens: int | None = None
+    max_tokens: int | None = Field(default=None, ge=1, le=131072)
+    tools: list[ToolDefinition] = Field(default_factory=list)
+    tool_choice: Any = None
     metadata: dict[str, str] = Field(default_factory=dict)
     pguard: PGuardOptions | None = None
 
@@ -181,6 +186,7 @@ class BackendHealth(BaseModel):
     native_streaming: bool = False
     interrupt_policy: bool = False
     query_scoring: bool = False
+    probes: dict[str, Literal["verified", "missing", "failed", "unchecked"]] = Field(default_factory=dict)
     capabilities: dict[str, bool] = Field(default_factory=dict)
     detail: str | None = None
     checked_at: str | None = None
@@ -217,6 +223,7 @@ class RequestRecord(BaseModel):
     total_ms: float | None = None
     status: str = "completed"
     risk_events: list[dict[str, Any]] = Field(default_factory=list)
+    protection: dict[str, Any] | None = None
 
 
 class OverviewMetrics(BaseModel):

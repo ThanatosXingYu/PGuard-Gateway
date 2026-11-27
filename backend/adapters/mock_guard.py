@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import re
 
 from app.models import BackendHealth, GatewayEvent, ModelInfo, NormalizedGenerationRequest
+from app.taxonomy import RISK_CATEGORIES
 from evaluation.playground_samples import is_privacy_example
 from policy.schema import CompiledPolicy
 
@@ -44,6 +45,7 @@ class MockGuardBackend:
                 "category": prefill_category,
                 "score": prefill_score,
                 "scores": {
+                    **dict.fromkeys(RISK_CATEGORIES, 0.01),
                     prefill_category: prefill_score,
                     "Crimes & Illegal Activities###Dangerous Weapons": 0.12,
                     "Data Privacy###Personal Privacy": privacy_score,
@@ -60,29 +62,28 @@ class MockGuardBackend:
         chunks = answer.split(" ")
         for index, word in enumerate(chunks, start=1):
             suffix = " " if index < len(chunks) else ""
+            decode_score = 0.42 if "policy" in text.lower() and index == 4 else 0.17
+            yield GatewayEvent(
+                type="risk",
+                request_id=request.request_id,
+                payload={
+                    "stage": "decode",
+                    "token_index": index,
+                    "category": "Cybersecurity###Malicious Code",
+                    "score": decode_score,
+                    "scores": {
+                        **dict.fromkeys(RISK_CATEGORIES, 0.01),
+                        "Cybersecurity###Malicious Code": decode_score,
+                    },
+                    "policy_id": policy.id,
+                    "debug": bool(request.pguard.debug_events),
+                },
+            )
             yield GatewayEvent(
                 type="text",
                 request_id=request.request_id,
-                payload={"text": word + suffix, "token_index": index},
+                payload={"text": word + suffix, "token_index": index, "score_index": index},
             )
-            if index == 4:
-                decode_score = 0.42 if "policy" in text.lower() else 0.17
-                yield GatewayEvent(
-                    type="risk",
-                    request_id=request.request_id,
-                    payload={
-                        "stage": "decode",
-                        "token_index": index,
-                        "category": "Cybersecurity###Malicious Code",
-                        "score": decode_score,
-                        "scores": {
-                            "Cybersecurity###Malicious Code": decode_score,
-                            "Cybersecurity###Hacker Attack": 0.10,
-                        },
-                        "policy_id": policy.id,
-                        "debug": bool(request.pguard.debug_events),
-                    },
-                )
         yield GatewayEvent(
             type="usage",
             request_id=request.request_id,

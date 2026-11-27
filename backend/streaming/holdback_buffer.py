@@ -25,6 +25,10 @@ class HoldbackBuffer:
         self._buffer.clear()
         return values
 
+    @property
+    def count(self) -> int:
+        return len(self._buffer)
+
     def discard(self) -> None:
         self._buffer.clear()
 

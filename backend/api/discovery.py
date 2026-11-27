@@ -1,5 +1,5 @@
 import httpx
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, HttpUrl, SecretStr
 from typing import Literal
 
@@ -18,17 +18,18 @@ class DiscoveryInput(BaseModel):
 
 
 @router.post("")
-async def discover(form: DiscoveryInput):
+async def discover(form: DiscoveryInput, request: Request):
     try:
         connection = ConnectionInput(**form.model_dump(), model="discovery", label="discovery")
     except ValueError as exc:
         raise GatewayError("Invalid service address", 400, "invalid_address") from exc
+    address = request.app.state.runtime.egress.check(str(connection.base_url))
     headers = {"Accept": "application/json"}
     if form.api_key:
         headers["Authorization"] = "Bearer " + form.api_key.get_secret_value()
     try:
-        async with httpx.AsyncClient(timeout=6) as client:
-            response = await client.get(str(connection.base_url).rstrip("/") + "/models", headers=headers)
+        async with httpx.AsyncClient(timeout=6, trust_env=False, follow_redirects=False) as client:
+            response = await client.get(address + "/models", headers=headers)
             response.raise_for_status()
             rows = response.json()["data"]
             if not isinstance(rows, list):

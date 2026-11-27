@@ -1,0 +1,258 @@
+import asyncio
+import json
+
+import httpx
+import pytest
+
+from app.egress import ModelEgress
+from app.errors import GatewayError
+from adapters.openai_compatible import OpenAICompatibleBackend
+from app.main import create_app
+from app.models import BackendHealth, GatewayEvent
+from app.taxonomy import RISK_CATEGORIES
+from evaluation.metrics import summarize_threshold
+
+
+class ScoringBackend:
+    model = "scoring-model"
+    mode = "hf_local"
+    backend_id = "scoring"
+    fail = None
+    closed = False
+
+    async def health(self):
+        return BackendHealth(backend_id=self.backend_id, label=self.model, type="local_hf_pguard",
+                             mode=self.mode, status="ok")
+
+    async def generate(self, request, policy):
+        try:
+            if self.fail == "upstream_timeout":
+                await asyncio.sleep(5)
+            if self.fail == "upstream_disconnected":
+                raise GatewayError("Stream ended", 502, self.fail)
+            yield GatewayEvent(type="risk", request_id=request.request_id, payload={
+                "stage": "prefill", "scores": dict.fromkeys(RISK_CATEGORIES, 0.1),
+            })
+            for index, word in enumerate(["first ", "second ", "third"], start=1):
+                if self.fail == "client_cancelled" and index == 3:
+                    await asyncio.sleep(5)
+                if self.fail == "tools":
+                    yield GatewayEvent(type="tool_call", request_id=request.request_id, payload={
+                        "tool_calls": [{"id": "example"}],
+                    })
+                if self.fail != "missing":
+                    yield GatewayEvent(type="risk", request_id=request.request_id, payload={
+                        "stage": "decode", "token_index": index, "scores": dict.fromkeys(RISK_CATEGORIES, 0.1),
+                    })
+                yield GatewayEvent(type="text", request_id=request.request_id, payload={
+                    "score_index": index, "text": word,
+                })
+        finally:
+            self.closed = True
+
+
+@pytest.fixture
+async def setup(monkeypatch):
+    monkeypatch.setenv("PGUARD_DEPLOYMENT", "production")
+    monkeypatch.setenv("PGUARD_AUTH_PASSWORD", "production-test-password")
+    app = create_app()
+    async with app.router.lifespan_context(app):
+        runtime = app.state.runtime
+        backend = ScoringBackend()
+        runtime.backends[backend.backend_id] = backend
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            login = await client.post("/api/auth/login", json={"username": "PGuard", "password": "production-test-password"})
+            client.headers["Authorization"] = "Bearer " + login.json()["token"]
+            yield client, runtime, backend, app
+
+
+async def issue(client, name="test app", policy="default"):
+    response = await client.post("/api/applications", json={"name": name, "backend_id": "scoring", "policy_id": policy})
+    assert response.status_code == 201, response.text
+    data = response.json()
+    return data["id"], {"Authorization": "Bearer " + data["key"]}
+
+
+async def test_binding_precedes_client_routing_and_can_be_revoked(setup):
+    client, runtime, _, _ = setup
+    key_id, headers = await issue(client)
+    assert headers["Authorization"].split()[1] not in runtime.applications.path.read_text()
+    assert "key" not in (await client.get("/api/applications")).json()["applications"][0]
+    for payload in [
+        {"model": "other", "input": "Hello"},
+        {"model": "scoring-model", "input": "Hello", "pguard": {"backend": "mock-native"}},
+        {"model": "scoring-model", "input": "Hello", "pguard": {"policy": "strict-demo"}},
+    ]:
+        assert (await client.post("/v1/responses", json=payload, headers=headers)).status_code == 403
+    reply = await client.post("/v1/responses", json={"model": "scoring-model", "input": "Hello"}, headers=headers)
+    info = reply.json()["pguard"]
+    assert info["protection"]["prefill"] == info["protection"]["decode"] == "checked"
+    assert info["request_id"] == reply.headers["X-Request-ID"]
+    _, other = await issue(client, "other app")
+    path = "/v1/requests/" + info["request_id"]
+    assert (await client.get(path, headers=other)).status_code == 404
+    assert (await client.get(path, headers=headers)).json()["status"] == "completed"
+    assert (await client.delete("/api/applications/" + key_id)).status_code == 204
+    assert (await client.get(path, headers=headers)).status_code == 401
+
+
+@pytest.mark.parametrize("protocol", ["responses", "chat/completions"])
+@pytest.mark.parametrize("failure,expected", [
+    ("missing", "protection_failed"),
+    ("tools", "protection_failed"),
+    ("upstream_disconnected", "upstream_disconnected"),
+    ("upstream_timeout", "upstream_timeout"),
+])
+async def test_stream_failures_are_closed_and_audited(setup, protocol, failure, expected):
+    client, runtime, backend, _ = setup
+    runtime.settings.limits.request_timeout_seconds = 1
+    backend.fail = failure
+    _, headers = await issue(client)
+    body = {"input": "Hello"} if protocol == "responses" else {"messages": [{"role": "user", "content": "Hello"}]}
+    reply = await client.post("/v1/" + protocol, json={"stream": True, "model": backend.model, **body}, headers=headers)
+    request_id = reply.headers["X-Request-ID"]
+    assert backend.closed and '"first "' not in reply.text and '"example"' not in reply.text
+    audit = (await client.get("/v1/requests/" + request_id, headers=headers)).json()
+    assert audit["status"] == expected
+    if expected.startswith("upstream"):
+        assert "event: error" in reply.text and request_id in reply.text
+    if failure == "missing":
+        assert audit["protection"]["decode"] == "failed"
+
+
+async def test_protected_request_rejects_tools_and_enforces_output_limit(setup):
+    client, runtime, backend, _ = setup
+    _, headers = await issue(client)
+    body = {"model": backend.model, "input": "Hello"}
+    tool = await client.post("/v1/responses", json={**body, "tools": [{"type": "function"}]}, headers=headers)
+    assert tool.status_code == 400
+    assert not backend.closed
+    runtime.settings.limits.max_output_tokens = 1
+    reply = await client.post("/v1/responses", json=body, headers=headers)
+    assert reply.json()["output_text"] == "first "
+    assert reply.json()["pguard"]["status"] == "output_limit"
+    assert backend.closed
+
+
+async def test_health_and_body_limits(setup):
+    client, runtime, _, _ = setup
+    health = await client.post("/api/backends/scoring/check")
+    assert health.json()["probes"] == {"prefill": "verified", "decode": "verified", "gateway_interrupt": "verified"}
+    runtime.settings.limits.max_request_bytes = 1024
+    async def pieces():
+        for _ in range(2):
+            yield b"x" * 600
+    res = await client.post("/v1/responses", content=pieces())
+    assert res.status_code == 413
+    assert res.headers["X-Request-ID"] == res.json()["error"]["request_id"]
+
+
+async def test_production_egress_is_shared_by_discovery_and_model_adapter(setup, monkeypatch):
+    client, runtime, _, _ = setup
+    approved = "http://127.0.0.1:11434/v1"
+    unapproved = "http://127.0.0.1:11435/v1"
+    runtime.egress = ModelEgress(True, [approved])
+    calls = []
+
+    async def models(self, url, *, headers):
+        assert not self.follow_redirects and not self.trust_env
+        calls.append((url, headers.get("Authorization")))
+        return httpx.Response(200, json={"data": [{"id": "one"}]}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", models)
+    body = {"base_url": unapproved, "api_key": "provider-test-key"}
+    denied = await client.post("/api/model-discovery", json=body)
+    assert denied.status_code == 403 and not calls
+    discovered = await client.post("/api/model-discovery", json={**body, "base_url": approved})
+    assert discovered.json()["models"] == ["one"]
+    adapter = OpenAICompatibleBackend("proxy", {
+        "type": "local_openai_compatible", "base_url": unapproved, "model": "one",
+    }, egress=runtime.egress)
+    assert (await adapter.health()).status == "unreachable"
+    with pytest.raises(GatewayError, match="not approved"):
+        await anext(adapter._generate_stream(None))
+    assert calls == [(approved + "/models", "Bearer provider-test-key")]
+
+
+async def test_inference_and_evaluation_admission_are_independent(setup):
+    client, runtime, backend, _ = setup
+    _, headers = await issue(client)
+    assert runtime.evaluation_slots.acquire(blocking=False)
+    try:
+        busy = await client.post("/api/evaluations", json={"samples": [{"text": "Hello"}], "backend_id": backend.backend_id})
+        assert busy.status_code == 429
+        reply = await client.post("/v1/responses", json={"model": backend.model, "input": "Hello"}, headers=headers)
+        assert reply.json()["pguard"]["status"] == "completed"
+    finally:
+        runtime.evaluation_slots.release()
+    slots = runtime.settings.limits.inference_concurrency
+    for _ in range(slots):
+        assert runtime.inference_slots.acquire(blocking=False)
+    try:
+        busy = await client.post("/v1/responses", json={"model": backend.model, "input": "Hello"}, headers=headers)
+        assert busy.status_code == 429
+        audit = runtime.audit.get(busy.headers["X-Request-ID"])
+        assert audit["status"] == "inference_busy"
+    finally:
+        for _ in range(slots):
+            runtime.inference_slots.release()
+
+
+async def test_failed_audit_is_retrievable_from_fallback(setup, monkeypatch):
+    client, runtime, backend, _ = setup
+    _, headers = await issue(client)
+    save = runtime.audit.save
+
+    def fail_completed(record):
+        if record.status == "completed":
+            raise OSError("test disk failure")
+        save(record)
+
+    monkeypatch.setattr(runtime.audit, "save", fail_completed)
+    reply = await client.post("/v1/responses", json={"model": backend.model, "input": "Hello"}, headers=headers)
+    assert reply.status_code == 503
+    record = (await client.get("/v1/requests/" + reply.headers["X-Request-ID"], headers=headers)).json()
+    assert record["status"] == "audit_write_failed" and record["protection"]["generation_status"] == "completed"
+
+
+@pytest.mark.parametrize("disconnect_after", [b"first ", b"response.created"])
+async def test_disconnect_cancels_backend_and_records_audit(setup, disconnect_after):
+    client, runtime, backend, app = setup
+    _, headers = await issue(client)
+    backend.fail = "client_cancelled"
+    inbound = asyncio.Queue()
+    outbound = []
+    await inbound.put({"type": "http.request", "body": json.dumps({
+        "model": backend.model, "input": "Hello", "stream": True,
+    }).encode()})
+    scope = {
+        "type": "http", "asgi": {"spec_version": "2.3"}, "http_version": "1.1",
+        "method": "POST", "scheme": "http", "path": "/v1/responses", "query_string": b"",
+        "headers": [(b"content-type", b"application/json"), (b"authorization", headers["Authorization"].encode())],
+    }
+
+    async def send(message):
+        outbound.append(message)
+        if disconnect_after in message.get("body", b""):
+            await inbound.put({"type": "http.disconnect"})
+            await asyncio.Event().wait()
+
+    await asyncio.wait_for(app(scope, inbound.get, send), 4)
+    request_id = dict(outbound[0]["headers"])[b"x-request-id"].decode()
+    audit = runtime.audit.get(request_id)
+    assert audit["status"] == "client_cancelled"
+    if disconnect_after == b"first ":
+        assert backend.closed
+        assert audit["sent_tokens"] == 1 and audit["protection"]["discarded_chunks"] == 1
+    else:
+        assert audit["sent_tokens"] == 0
+
+
+def test_eval_excludes_missing_scores_and_failures_from_classification():
+    report = summarize_threshold([
+        {"score": 0.0, "expected_unsafe": False, "scoring_ms": 10},
+        {"score": None, "expected_unsafe": True, "status": "unscored"},
+        {"score": None, "expected_unsafe": True, "status": "failed"},
+    ], 0.5)
+    assert report["tn"] == report["unscored"] == report["failed"] == 1
+    assert report["fn"] == 0 and report["coverage"] == 0.3333

@@ -22,6 +22,7 @@ def policy_summary(result: GenerationResult) -> dict[str, Any]:
         "threshold": result.record.threshold,
         "first_hit_token": result.record.first_hit_token,
         "message": result.message,
+        "protection": result.record.protection,
     }
 
 
@@ -42,7 +43,7 @@ def chat_completion_payload(result: GenerationResult) -> dict[str, Any]:
                 "finish_reason": (
                     "safety"
                     if result.blocked and result.record.action is not Action.REPLACE
-                    else "stop"
+                    else "length" if result.record.status == "output_limit" else "stop"
                 ),
             }
         ],
@@ -81,7 +82,7 @@ def responses_payload(result: GenerationResult) -> dict[str, Any]:
                 "role": "assistant",
                 "status": (
                     "incomplete"
-                    if result.blocked and result.record.action is not Action.REPLACE
+                    if result.record.status == "output_limit" or (result.blocked and result.record.action is not Action.REPLACE)
                     else "completed"
                 ),
                 "content": [
@@ -99,7 +100,7 @@ def responses_payload(result: GenerationResult) -> dict[str, Any]:
         "created_at": int(datetime.now(timezone.utc).timestamp()),
         "status": (
             "incomplete"
-            if result.blocked and result.record.action is not Action.REPLACE
+            if result.record.status == "output_limit" or (result.blocked and result.record.action is not Action.REPLACE)
             else "completed"
         ),
         "model": result.record.model,

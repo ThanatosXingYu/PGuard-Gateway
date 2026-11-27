@@ -3,12 +3,16 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from datetime import datetime, timezone
+from codecs import getincrementaldecoder
+import math
 import os
 from typing import Any
 import uuid
 
 import httpx
 
+from app.egress import ModelEgress
+from app.errors import GatewayError
 from app.models import (
     BackendHealth,
     GatewayEvent,
@@ -19,6 +23,27 @@ from app.models import (
 from app.taxonomy import RISK_CATEGORIES
 from policy.schema import CompiledPolicy
 from streaming.sse_parser import iter_sse
+
+
+async def _bounded_lines(response: httpx.Response, byte_limit: int) -> AsyncIterator[str]:
+    decoder = getincrementaldecoder("utf-8")()
+    pending = ""
+    count = 0
+    async for chunk in response.aiter_bytes():
+        count += len(chunk)
+        if count > byte_limit:
+            raise GatewayError("Model stream exceeded the response budget", 502, "upstream_response_limit")
+        lines = (pending + decoder.decode(chunk)).split("\n")
+        pending = lines.pop()
+        for line in lines:
+            if len(line) > 65536:
+                raise GatewayError("Model event exceeded the event budget", 502, "upstream_response_limit")
+            yield line.removesuffix("\r")
+        if len(pending) > 65536:
+            raise GatewayError("Model event exceeded the event budget", 502, "upstream_response_limit")
+    pending += decoder.decode(b"", final=True)
+    if pending:
+        yield pending.removesuffix("\r")
 
 
 def _message_payload(request: NormalizedGenerationRequest) -> list[dict[str, Any]]:
@@ -39,12 +64,14 @@ def _guard_scores(row: Any) -> dict[str, float]:
     if not isinstance(row, list):
         return {}
     values = [float(value) for value in row]
-    if len(values) == 1:
+    if values == [0.0]:
         return {}
     if len(values) != len(RISK_CATEGORIES):
         raise ValueError(
             f"guard_logits width {len(values)} does not match {len(RISK_CATEGORIES)} categories"
         )
+    if any(not math.isfinite(value) or not 0 <= value <= 1 for value in values):
+        raise ValueError("invalid guard score")
     return {category: score for category, score in zip(RISK_CATEGORIES, values)}
 
 
@@ -54,6 +81,7 @@ def _risk_event(
     *,
     stage: Stage,
     token_index: int,
+    verified_stage: bool = True,
 ) -> GatewayEvent | None:
     scores = _guard_scores(row)
     if not scores:
@@ -64,6 +92,7 @@ def _risk_event(
         request_id=request.request_id,
         payload={
             "stage": stage.value,
+            "verified_stage": verified_stage,
             "token_index": token_index,
             "category": category,
             "score": score,
@@ -77,7 +106,8 @@ def _risk_event(
 class OpenAICompatibleBackend:
     backend_id = "openai-compatible"
 
-    def __init__(self, backend_id: str, config: dict[str, Any], timeout: float | None = None) -> None:
+    def __init__(self, backend_id: str, config: dict[str, Any], timeout: float | None = None,
+                 egress: ModelEgress | None = None) -> None:
         self.backend_id = backend_id
         self.config = config
         self.base_url = str(config.get("base_url", "")).rstrip("/")
@@ -88,10 +118,14 @@ class OpenAICompatibleBackend:
         self.kind = str(config.get("type"))
         self.native = self.kind == "native_sglang_pguard"
         self.mode = "native_sglang" if self.native else "proxy"
+        self.egress = egress or ModelEgress(False, [])
+
+    def _endpoint(self, path: str) -> str:
+        return self.egress.check(self.base_url) + path
 
     @property
     def headers(self) -> dict[str, str]:
-        headers = {"Accept": "text/event-stream", "Content-Type": "application/json"}
+        headers = {"Accept": "text/event-stream", "Content-Type": "application/json", "Accept-Encoding": "identity"}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
         return headers
@@ -117,9 +151,9 @@ class OpenAICompatibleBackend:
     async def _generate_nonstream(
         self, request: NormalizedGenerationRequest
     ) -> AsyncIterator[GatewayEvent]:
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        async with httpx.AsyncClient(timeout=self.timeout, trust_env=False, follow_redirects=False) as client:
             response = await client.post(
-                f"{self.base_url}/chat/completions", headers=self.headers, json=self._payload(request)
+                self._endpoint("/chat/completions"), headers=self.headers, json=self._payload(request)
             )
             response.raise_for_status()
             data = response.json()
@@ -138,6 +172,7 @@ class OpenAICompatibleBackend:
                     row,
                     stage=Stage(meta.get("stage", "prefill")),
                     token_index=int(meta.get("token_index", 0)),
+                    verified_stage="stage" in meta,
                 )
                 if event is not None:
                     yield event
@@ -169,17 +204,18 @@ class OpenAICompatibleBackend:
     async def _generate_stream(
         self, request: NormalizedGenerationRequest
     ) -> AsyncIterator[GatewayEvent]:
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        async with httpx.AsyncClient(timeout=self.timeout, trust_env=False, follow_redirects=False) as client:
             async with client.stream(
                 "POST",
-                f"{self.base_url}/chat/completions",
+                self._endpoint("/chat/completions"),
                 headers=self.headers,
                 json=self._payload(request),
             ) as response:
                 response.raise_for_status()
                 scored = False
                 finished = False
-                async for message in iter_sse(response.aiter_lines()):
+                response_budget = max(1048576, (request.max_output_bytes or 262144) * 16)
+                async for message in iter_sse(_bounded_lines(response, response_budget)):
                     if message.done:
                         finished = True
                         break
@@ -187,9 +223,10 @@ class OpenAICompatibleBackend:
                     if not isinstance(data, dict):
                         continue
                     if message.event == "error" or data.get("error"):
-                        raise ValueError("upstream_stream_error")
+                        raise GatewayError("Model reported a stream error", 502, "upstream_stream_error")
                     meta = data.get("meta_info") or {}
                     guard = meta.get("guard_logits")
+                    score_index = None
                     if guard is not None:
                         rows = guard if isinstance(guard, list) else [guard]
                         for row in rows:
@@ -202,9 +239,12 @@ class OpenAICompatibleBackend:
                                 row,
                                 stage=stage,
                                 token_index=int(meta.get("token_index", 0)),
+                                verified_stage=bool(explicit_stage),
                             )
                             if event is not None:
                                 scored = True
+                                if explicit_stage == Stage.DECODE and len(rows) == 1:
+                                    score_index = event.payload["token_index"]
                                 yield event
                     choices = data.get("choices") or []
                     if choices:
@@ -216,7 +256,7 @@ class OpenAICompatibleBackend:
                             yield GatewayEvent(
                                 type="text",
                                 request_id=request.request_id,
-                                payload={"text": text, "token_index": 0},
+                                payload={"text": text, "token_index": score_index or 0, "score_index": score_index},
                             )
                         if delta.get("tool_calls"):
                             yield GatewayEvent(
@@ -233,13 +273,13 @@ class OpenAICompatibleBackend:
                         )
 
                 if not finished:
-                    raise ValueError("incomplete_upstream_stream")
+                    raise GatewayError("Model stream ended without a final chunk", 502, "upstream_disconnected")
 
     async def generate(
         self, request: NormalizedGenerationRequest, policy: CompiledPolicy
     ) -> AsyncIterator[GatewayEvent]:
         generator = (
-            self._generate_stream(request) if request.stream else self._generate_nonstream(request)
+            self._generate_stream(request) if request.stream or request.require_scoring else self._generate_nonstream(request)
         )
         async with aclosing(generator):
             async for event in generator:
@@ -262,13 +302,13 @@ class OpenAICompatibleBackend:
             "chat_completions": True,
             "responses": False,
             "sse": True,
-            "risk_events": self.native,
-            "query_scoring": self.native,
-            "response_scoring": self.native,
+            "risk_events": False,
+            "query_scoring": False,
+            "response_scoring": False,
         }
         try:
-            async with httpx.AsyncClient(timeout=min(10.0, self.timeout)) as client:
-                response = await client.get(f"{self.base_url}/models", headers=self.headers)
+            async with httpx.AsyncClient(timeout=min(10.0, self.timeout), trust_env=False, follow_redirects=False) as client:
+                response = await client.get(self._endpoint("/models"), headers=self.headers)
                 response.raise_for_status()
                 catalog = response.json()
                 if self.model not in {item.get("id") for item in catalog.get("data", []) if isinstance(item, dict)}:
@@ -282,10 +322,11 @@ class OpenAICompatibleBackend:
                 model=self.model,
                 variant=str(self.config.get("variant", "")) or None,
                 guard_head=str(self.config.get("guard_head", "")) or None,
-                guard_logits=self.native,
+                guard_logits=False,
                 native_streaming=self.native,
-                interrupt_policy=bool(self.config.get("interrupt_policy", False)),
-                query_scoring=self.native,
+                interrupt_policy=False,
+                query_scoring=False,
+                probes={"prefill": "unchecked", "decode": "unchecked", "gateway_interrupt": "unchecked"},
                 capabilities=capabilities,
                 checked_at=datetime.now(timezone.utc).isoformat(),
             )
@@ -298,9 +339,9 @@ class OpenAICompatibleBackend:
                 mode=mode,
                 model=self.model,
                 variant=str(self.config.get("variant", "")) or None,
-                guard_logits=self.native,
+                guard_logits=False,
                 native_streaming=self.native,
-                interrupt_policy=bool(self.config.get("interrupt_policy", False)),
+                interrupt_policy=False,
                 capabilities=capabilities,
                 detail=(f"http_{exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError)
                         else "model_missing" if isinstance(exc, ValueError) and str(exc) == "model_missing"

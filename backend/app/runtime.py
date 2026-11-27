@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from threading import BoundedSemaphore
 
 from adapters.base import GuardBackend
 from adapters.factory import create_backend
@@ -8,11 +9,18 @@ from audit.repository import AuditRepository
 from policy.registry import PolicyRegistry
 from .settings import GatewaySettings, load_backends, load_settings
 from .connections import Connections, Preferences
+from .applications import ApplicationKeys
+from .egress import ModelEgress
 
 
 class GatewayRuntime:
     def __init__(self, settings: GatewaySettings | None = None) -> None:
         self.settings = settings or load_settings()
+        self.production = self.settings.deployment == "production"
+        self.egress = ModelEgress(self.production, self.settings.allowed_model_urls)
+        self.applications = ApplicationKeys(self.settings.resolve(self.settings.data.runtime_dir) / "applications.json")
+        self.inference_slots = BoundedSemaphore(self.settings.limits.inference_concurrency)
+        self.evaluation_slots = BoundedSemaphore(self.settings.limits.evaluation_concurrency)
         self.backend_configs = load_backends(self.settings)
         self.connections = Connections(self.settings.resolve(self.settings.data.runtime_dir), Preferences(
             default_backend=self.settings.defaults.backend_id,
@@ -26,7 +34,7 @@ class GatewayRuntime:
         self.settings.data.retain_days = prefs.retain_days
         self.checks = {}
         self.backends: dict[str, GuardBackend] = {
-            backend_id: create_backend(backend_id, config)
+            backend_id: create_backend(backend_id, config, self.egress)
             for backend_id, config in self.backend_configs.items()
         }
         self.policies = PolicyRegistry(

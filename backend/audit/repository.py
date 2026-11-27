@@ -8,6 +8,7 @@ import threading
 from typing import Any
 
 from app.models import OverviewMetrics, RequestRecord
+from app.local_state import save_json
 
 
 class AuditRepository:
@@ -17,6 +18,7 @@ class AuditRepository:
         self.store_raw_content = store_raw_content
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        self.failures = self.path.parent / "audit-failures"
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
@@ -59,6 +61,9 @@ class AuditRepository:
                 CREATE INDEX IF NOT EXISTS idx_requests_category ON requests(category);
                 """
             )
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(requests)")}
+            if "protection" not in columns:
+                connection.execute("ALTER TABLE requests ADD COLUMN protection TEXT")
 
     def save(self, record: RequestRecord, raw_prompt: str | None = None, raw_response: str | None = None) -> None:
         with self._lock, self._connect() as connection:
@@ -70,8 +75,8 @@ class AuditRepository:
                     request_id, created_at, protocol, model, backend_id, policy_id, mode,
                     prompt_hash, stage, category, score, threshold, action, first_hit_token,
                     input_tokens, output_tokens, sent_tokens, ttft_ms, tpot_ms, total_ms,
-                    status, risk_events, raw_prompt, raw_response
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    status, risk_events, raw_prompt, raw_response, protection
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     record.request_id, record.created_at, record.protocol, record.model,
@@ -83,12 +88,14 @@ class AuditRepository:
                     record.status, json.dumps(record.risk_events, ensure_ascii=False),
                     raw_prompt if self.store_raw_content else None,
                     raw_response if self.store_raw_content else None,
+                    json.dumps(record.protection) if record.protection is not None else None,
                 ),
             )
 
     def _row(self, row: sqlite3.Row) -> dict[str, Any]:
         result = dict(row)
         result["risk_events"] = json.loads(result.get("risk_events") or "[]")
+        result["protection"] = json.loads(result["protection"]) if result["protection"] else None
         return result
 
     def list(self, limit: int = 50, offset: int = 0, action: str | None = None, policy_id: str | None = None, query: str | None = None) -> list[dict[str, Any]]:
@@ -131,9 +138,20 @@ class AuditRepository:
         return int(row["count"] or 0)
 
     def get(self, request_id: str) -> dict[str, Any] | None:
+        import re
+        if re.fullmatch(r"req_[0-9a-f]{32}", request_id):
+            failure = self.failures / f"{request_id}.json"
+            if failure.is_file():
+                return json.loads(failure.read_text(encoding="utf-8"))
         with self._connect() as connection:
             row = connection.execute("SELECT * FROM requests WHERE request_id = ?", (request_id,)).fetchone()
         return self._row(row) if row else None
+
+    def save_failure(self, record: RequestRecord) -> None:
+        payload = record.model_dump(mode="json")
+        payload["protection"] = {**(record.protection or {}), "generation_status": record.status}
+        payload["status"] = "audit_write_failed"
+        save_json(self.failures / f"{record.request_id}.json", payload)
 
     def overview(self) -> OverviewMetrics:
         today = datetime.now(timezone.utc).date().isoformat()

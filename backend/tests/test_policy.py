@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from policy.compiler import load_policy
-from policy.matcher import match_scores
+from policy.matcher import match_scores, matching_rules
 from policy.schema import Action, PolicyDocument, Stage
 
 
@@ -33,6 +33,15 @@ def test_policy_matches_highest_exceeded_threshold() -> None:
     assert hit is not None
     assert hit.rule.action is Action.TERMINATE
     assert hit.score > hit.rule.threshold
+
+
+def test_terminate_wins_over_larger_review_margin() -> None:
+    _, policy = load_policy(ROOT / "configs/policy.default.yaml")
+    hits = matching_rules(policy, Stage.PREFILL, {
+        "Data Privacy###Personal Privacy": 0.99,
+        "Cybersecurity###Hacker Attack": 0.89,
+    })
+    assert [hit.rule.action for hit in hits] == [Action.TERMINATE, Action.REVIEW]
 
 
 def test_duplicate_rule_rejected() -> None:

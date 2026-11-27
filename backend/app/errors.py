@@ -21,6 +21,7 @@ async def gateway_error_handler(request: Request, exc: GatewayError) -> JSONResp
                 "type": "invalid_request_error" if exc.status_code < 500 else "server_error",
                 "param": None,
                 "code": exc.code,
+                "request_id": getattr(request.state, "request_id", None),
             }
         },
     )
