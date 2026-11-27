@@ -7,6 +7,7 @@ import { useI18n } from "../i18n";
 export function LoginPage() {
   const { login } = useAuth();
   const { language, t, toggleLanguage } = useI18n();
+  const [username, setUsername] = useState("PGuard");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -15,7 +16,7 @@ export function LoginPage() {
     event.preventDefault();
     setBusy(true);
     setError("");
-    const authenticated = await login("PGuard", password);
+    const authenticated = await login(username.trim(), password);
     if (!authenticated) setError(t("invalidCredentials"));
     setBusy(false);
   }
@@ -40,11 +41,13 @@ export function LoginPage() {
         <form className="login-form" onSubmit={submit}>
           <div className="field">
             <label>{t("username")}</label>
-            <input value="PGuard" disabled aria-label={t("username")} />
+            <input value={username} onChange={(event) => setUsername(event.target.value)}
+              autoComplete="username" aria-label={t("username")} required />
           </div>
           <div className="field">
             <label>{t("password")}</label>
-            <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoFocus aria-label={t("password")} />
+            <input type="password" value={password} onChange={(event) => setPassword(event.target.value)}
+              autoComplete="current-password" autoFocus aria-label={t("password")} />
           </div>
           {error && <div className="error-box">{error}</div>}
           <button className="button primary login-submit" disabled={busy || !password}>

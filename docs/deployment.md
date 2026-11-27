@@ -39,15 +39,80 @@ LOCAL_QWEN_API_KEY
 ONLINE_PROVIDER_API_KEY
 ```
 
-The local console login defaults to `PGuard` / `123456` for testing. Set
-`PGUARD_AUTH_USERNAME` and `PGUARD_AUTH_PASSWORD` before exposing the service beyond
-localhost. Management and inference routes require a login session token.
-OpenAI SDK clients may use `PGUARD_API_KEY` as a bearer token on `/v1` endpoints. This
-key is not accepted by management endpoints.
+## Small-team deployment
+
+1. Deploy a single Uvicorn worker behind a TLS reverse proxy. Serve the built
+   `frontend/dist` as an SPA on the same origin. Forward `/api` and `/v1` to Uvicorn,
+   preserve `X-Request-ID`, and disable proxy buffering for SSE. Restrict access
+   to the team network. Keep the runtime directory on persistent storage with
+   permissions limited to the service account.
+2. Set `PGUARD_DEPLOYMENT=production`, `PGUARD_AUTH_USERNAME`, and a unique
+   `PGUARD_AUTH_PASSWORD` of at least 16 characters in the service's secret store.
+   Startup rejects an unset or short production password. Allow login to the
+   console only for administrators. `PGUARD_API_KEY` and the no-protection
+   comparison are development-only.
+3. Copy `configs/gateway.yaml` to a deployment-owned file and use
+   `PGUARD_GATEWAY_CONFIG` to load it. Set `allowed_model_urls` to the exact
+   approved base URLs. Approved remote addresses use HTTPS. For an explicitly
+   approved local HTTP model, enter its literal loopback address and port, for
+   example `http://127.0.0.1:11434/v1`. Use trusted DNS and enforce the destination
+   policy at the network boundary. Discovery, checks, and inference use the same
+   allowlist, with redirects and proxy environment variables disabled.
+4. Enable a real scoring model, run **Check connection** under LLM management,
+   and require verified input, output, and gateway interruption before issuing
+   a production key. Enter the production backend ID, backend model ID, and
+   policy ID in the deployment record. Confirm a missing score stops output.
+5. Log in as administrator. Send `POST /api/applications` with `name`,
+   `backend_id`, and `policy_id`. Store the returned `key` in the application
+   secret store. It is shown only in the issuance response. List bindings with
+   `GET /api/applications` and revoke a key with `DELETE /api/applications/{id}`.
+   For key rotation, issue another key for the same binding and revoke the old one.
+   Production clients send only their bound model ID in the inference request.
+6. Configure `limits` for memory and GPU capacity. For a small single-GPU
+   deployment, start with one inference slot and one evaluation slot. Eval
+   jobs have their own admission limit. Use a separate GPU or backend for evals
+   when the inference workload requires dedicated capacity.
+
+The default `PGuard` / `123456` account is for the local development profile.
+
+Production launch from the project root after installing the project:
+
+```bash
+npm --prefix frontend ci
+npm --prefix frontend run build
+python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --workers 1
+```
+
+## Scoring and delivery contract
 
 `native_sglang_pguard` must point to a service that emits PGuard
-`meta_info.guard_logits`. A normal local or remote OpenAI-compatible service remains
-`proxy` and cannot expose hidden states.
+`meta_info.guard_logits`. The protected OpenAI-compatible adapter requires
+an explicit `meta_info.stage` and a decode score vector attached to the same
+SSE message as the text delta. Reports show unverified data when an upstream
+service omits this evidence. A plain proxy cannot pass the required-score checks.
+
+Use `PGUARD_HF_BACKBONE_PATH` and `PGUARD_HF_HEAD_PATH` to add the `local-hf`
+backend. Install the Hugging Face runtime in a local GPU environment, include
+the matching upstream `PGuard/train` directory on `PYTHONPATH`, and install
+the AWQ runtime for an AWQ backbone. The local adapter generates bounded
+greedy replies and computes guard scores against the generated prefix.
+Use a deployment timeout that accommodates the first model load and warm up
+the backend check before admitting traffic. This adapter uses full-prefix
+recomputation, so record latency for the production hardware and request sizes.
+
+Bound requests require input evidence and per-chunk output evidence. The
+gateway keeps the configured holdback even after a fragment passes its check.
+On a terminal rule or absent required evidence, it discards buffered fragments
+and closes the upstream iterator. Protected requests reject tools before
+generation and reject any unexpected upstream tool delta.
+Action order is terminate, replace, escalate, review, flag, pass. Within an action,
+excess over threshold, score and rule ID break ties. Audit stores every match
+in a score batch and the final rule or failure reason.
+
+Use `X-Request-ID` or the SSE error's `request_id` to look up the terminal
+status. An audit write failure has a separate fallback record under
+`audit-failures/` beside SQLite. Treat failure of both audit writes as an
+operational incident and monitor the server logs.
 
 ## Verification
 
@@ -57,3 +122,18 @@ npm --prefix frontend run build
 python scripts\smoke_test.py
 python scripts\demo_requests.py
 ```
+
+Real-model checks use a temporary runtime and isolated application keys.
+Point `PYTHONPATH` to the project `backend` directory and the upstream
+`PGuard/train` directory, then run:
+
+```bash
+python scripts/verify_real_scoring.py --backbone /models/Qwen3-8B-AWQ --head /models/PGuard-EMA-Qwen3-8B
+```
+
+The script covers normal release, input blocking, output interruption and
+missing output evidence. It uses harmless prompts with test thresholds
+that exercise each decision branch. The query evaluation report separately
+counts unscored and failed rows, score coverage, threshold errors, policy
+false blocks and missed blocks. Reported scoring overhead is available
+only where the adapter measures it.

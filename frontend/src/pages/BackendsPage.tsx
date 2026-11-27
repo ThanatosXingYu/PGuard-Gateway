@@ -356,6 +356,19 @@ export function BackendsPage() {
                     · {new Date(tested.checked_at).toLocaleTimeString()}
                   </p>
                 )}
+                {tested.probes && Object.keys(tested.probes).length > 0 && (
+                  <div className="status-row">
+                    {Object.entries(tested.probes).map(([probe, status]) => (
+                      <span key={probe} className="status-pill">
+                        {({prefill: w("输入评分", "Input scoring"), decode: w("输出评分", "Output scoring"),
+                          gateway_interrupt: w("网关中断", "Gateway interruption")})[probe] ?? probe}
+                        {" · "}
+                        {({verified: w("已验证", "Verified"), missing: w("未收到证据", "No evidence"),
+                          failed: w("检查失败", "Check failed"), unchecked: w("未检查", "Not checked")})[status]}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 {check.isError && check.variables === id && (
                   <p role="alert">{w("检查失败，请重试。", "Check failed. Please retry.")}</p>
                 )}

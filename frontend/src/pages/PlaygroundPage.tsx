@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useWords } from "../words";
 
-import { api, streamChat, streamResponses, type PlaygroundSample } from "../api/client";
+import { api, ApiError, streamChat, streamResponses, type PlaygroundSample } from "../api/client";
 import type { PlaygroundResult, RiskEvent } from "../api/types";
-import { Panel, StatusDot, formatScore } from "../components/ui";
+import { Panel, ProtectionChecks, StatusDot, formatScore } from "../components/ui";
 import { useI18n } from "../i18n";
 
 const protectionPolicies = {
@@ -55,6 +55,7 @@ export function PlaygroundPage() {
   const [lastRun, setLastRun] = useState<{protection: Protection; protocol: typeof protocol}>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedId, setFailedId] = useState<string>();
   const selectedBackend = backends.data?.backends.find((backend) => backend.backend_id === backendId);
   const available = protection === "off" || policies.data?.policies.some(p => p.id === policyId && p.enabled);
   const levels: Record<Protection, string> = {
@@ -73,6 +74,7 @@ export function PlaygroundPage() {
   async function run() {
     setBusy(true);
     setError(null);
+    setFailedId(undefined);
     setOutput("");
     setRisks([]);
     setResult(null);
@@ -107,7 +109,8 @@ export function PlaygroundPage() {
           }]);
         }
       }
-    } catch {
+    } catch (issue) {
+      if (issue instanceof ApiError) setFailedId(issue.requestId);
       setError(w("回答未完成。请到「LLM 管理」检查连接后重试。","The reply did not finish. Check the connection in LLM management and try again."));
     } finally {
       setBusy(false);
@@ -122,9 +125,11 @@ export function PlaygroundPage() {
   const latest = summary?.category ? { ...summary, token_index: [...risks].reverse().find(r => r.action)?.token_index ?? summary.first_hit_token } : risks.at(-1);
   const firstHit = summary?.first_hit_token ?? risks.find(r => r.action)?.token_index;
   const riskLevel = latest?.action === "terminate" ? "danger" : latest?.action && !["pass","allowed"].includes(latest.action) ? "warn" : "ok";
-  const requestId = result?.pguard.request_id ?? result?.id ?? "";
+  const requestId = result?.pguard.request_id ?? failedId ?? "";
   const width = Math.min(100, (latest?.score ?? 0) * 100);
-  const outcome = summary?.action === "terminate"
+  const outcome = summary?.status === "protection_failed"
+    ? w("保护检查失败，网关已停止发送回答。", "Protection could not be verified. Output was stopped.")
+    : summary?.action === "terminate"
     ? summary.stage === "prefill"
       ? w("网关在输入阶段拦截，未发送模型回答。", "The gateway blocked the prompt before any model reply was sent.")
       : w("网关在生成阶段中断。已发送的片段仍然可见。", "The gateway interrupted generation. Previously sent text remains visible.")
@@ -132,7 +137,9 @@ export function PlaygroundPage() {
       ? w("网关停止继续生成，并发送了规则中的提示。", "The gateway stopped generation and sent the policy message.")
       : summary?.action === "review" || summary?.action === "escalate"
         ? w("网关记录了待复核请求，回答继续发送。", "The gateway marked the request for review and let the reply continue.")
-        : summary ? w("网关放行。", "The gateway allowed the reply.") : null;
+        : summary?.protection?.prefill === "checked" && summary.protection.decode === "checked"
+          ? w("已检查并放行。", "Checked and allowed.")
+          : summary ? w("网关放行。部分或全部内容没有经核验。", "Allowed. Some or all content was unverified.") : null;
 
   return (
     <div className="page">
@@ -163,7 +170,7 @@ export function PlaygroundPage() {
               <fieldset className="protection-control">
                 <legend>{w("保护级别", "Protection level")}</legend>
                 <div className="segmented">
-                  {(Object.keys(levels) as Protection[]).map(level =>
+                  {(Object.keys(levels) as Protection[]).filter(level => level !== "off" || prefs.data?.production === false).map(level =>
                     <button key={level} type="button" className={protection === level ? "active" : ""}
                       aria-pressed={protection === level} disabled={busy} onClick={() => setProtection(level)}>
                       {levels[level]}
@@ -192,7 +199,7 @@ export function PlaygroundPage() {
                   <label className="switch"><input type="checkbox" checked={streaming} onChange={(event) => setStreaming(event.target.checked)} /> {t("streaming")}</label>
                   <label className="switch"><input type="checkbox" checked={debugEvents} onChange={(event) => setDebugEvents(event.target.checked)} /> {t("debugEvents")}</label>
                   <div className="right inline">
-                    <button className="button" disabled={busy} onClick={() => { setDraft(""); setOutput(""); setRisks([]); setResult(null); setError(null); setLastRun(undefined); }}><RotateCcw size={14} /> {t("reset")}</button>
+                    <button className="button" disabled={busy} onClick={() => { setDraft(""); setOutput(""); setRisks([]); setResult(null); setError(null); setFailedId(undefined); setLastRun(undefined); }}><RotateCcw size={14} /> {t("reset")}</button>
                     <button className="button primary" onClick={run} disabled={busy || shuffle.isPending || !selectedBackend || !available || !prompt.trim()}><Play size={14} /> {busy ? w("正在等待回答…","Waiting for reply…") : t("run")}</button>
                   </div>
                 </div>
@@ -201,7 +208,8 @@ export function PlaygroundPage() {
           </Panel>
           {error && <div className="error-box">{error}</div>}
           <Panel title={t("output")} aside={requestId ? <button className="icon-button" title={t("copyRequestId")} onClick={() => copy(requestId)}><Clipboard size={14} /></button> : null}>
-            {outcome && <p className={`reply-outcome ${summary?.status === "blocked" ? "blocked" : ""}`} role="status">{outcome}</p>}
+            {outcome && <p className={`reply-outcome ${["blocked", "protection_failed"].includes(summary?.status ?? "") ? "blocked" : ""}`} role="status">{outcome}</p>}
+            {summary && <ProtectionChecks evidence={summary.protection}/>}
             {(output || !outcome) && <div className="message-box" data-empty={w("回答将在这里显示","The reply will appear here")}>{output}</div>}
             {summary?.action === "terminate" && summary.message && <p className="hint">{w("规则提示", "Policy message")} · {summary.message}</p>}
             {requestId && <Link className="back-link" to={"/requests?id="+encodeURIComponent(requestId)}>{w("查看本次请求记录","View this request in audit")}</Link>}

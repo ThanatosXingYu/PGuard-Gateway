@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { useWords } from "../words";
+import type { ProtectionEvidence } from "../api/types";
 
 export function Panel({
   children,
@@ -73,5 +74,23 @@ export function Pagination({
         {t("nextPage")}<ChevronRight size={15} />
       </button>
     </nav>
+  );
+}
+
+export function ProtectionChecks({evidence}: {evidence?: ProtectionEvidence | null}) {
+  const { w } = useWords();
+  const labels = {
+    checked: w("已检查", "Checked"),
+    not_checked: w("未检查", "Not checked"),
+    failed: w("检查失败", "Check failed"),
+  };
+  return (
+    <div className="status-row">
+      <span className="status-pill">{w("输入", "Input")} · {labels[evidence?.prefill ?? "not_checked"]}</span>
+      <span className="status-pill">{w("输出", "Output")} · {labels[evidence?.decode ?? "not_checked"]}</span>
+      {evidence?.observed_chunks ? <span className="status-pill">
+        {w("已核验片段", "Verified chunks")} · {evidence.verified_chunks}/{evidence.observed_chunks}
+      </span> : null}
+    </div>
   );
 }

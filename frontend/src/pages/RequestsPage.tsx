@@ -5,7 +5,7 @@ import { useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { RequestRecord } from "../api/types";
-import { EmptyState, Pagination, Panel, StatusDot, formatMs, formatScore, shortTime } from "../components/ui";
+import { EmptyState, Pagination, Panel, ProtectionChecks, StatusDot, formatMs, formatScore, shortTime } from "../components/ui";
 import { useI18n } from "../i18n";
 import { useWords } from "../words";
 
@@ -127,6 +127,8 @@ export function RequestsPage() {
                   <div className="risk-category">{current.category ? category(current.category) : w("没有命中风险规则","No rule matched")}</div>
                   <div className="risk-meta"><span>{value(current.stage)}</span><span>{value(current.action ?? "allowed")}</span><span>{t("firstHit")} {current.first_hit_token ?? "—"}</span></div>
                 </div>
+                <ProtectionChecks evidence={current.protection}/>
+                {current.protection?.reason && <p className="hint">{w("最终原因", "Final reason")} · {current.protection.reason}</p>}
                 <div className="stack">
                   <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("protocol")}</span><span>{current.protocol}</span></div>
                   <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{w("模型","Model")}</span><span>{current.model}</span></div>
@@ -145,7 +147,11 @@ export function RequestsPage() {
                       {current.risk_events.map((event, index) => (
                         <div className="event" key={index}>
                           <StatusDot status={event.action === "terminate" ? "blocked" : "review"} />
-                          <div className="event-text"><strong>{value(event.stage)}</strong> · {event.category}<br /><span className="hint">{value(event.action)} · {formatScore(event.score)} · {t("threshold")} {formatScore(event.threshold)}</span></div>
+                          <div className="event-text"><strong>{value(event.stage)}</strong> · {category(event.category)}<br /><span className="hint">{value(event.action)} · {formatScore(event.score)} · {t("threshold")} {formatScore(event.threshold)}</span>
+                            {event.matched_rules && event.matched_rules.length > 1 && <div className="hint">
+                              {w("全部命中", "All matches")} · {event.matched_rules.map(rule => `${rule.rule_id} (${value(rule.action)})`).join(", ")}
+                            </div>}
+                          </div>
                           <span className="event-time">t{event.token_index}</span>
                         </div>
                       ))}

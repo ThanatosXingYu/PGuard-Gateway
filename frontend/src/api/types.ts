@@ -1,4 +1,15 @@
 export type BackendMode = "native_sglang" | "mock_native" | "hf_local" | "proxy";
+export type CheckStatus = "checked" | "not_checked" | "failed";
+export type ProtectionEvidence = {
+  required: boolean;
+  enabled: boolean;
+  prefill: CheckStatus;
+  decode: CheckStatus;
+  verified_chunks: number;
+  observed_chunks: number;
+  discarded_chunks: number;
+  reason?: string | null;
+};
 
 export type BackendHealth = {
   backend_id: string;
@@ -16,6 +27,7 @@ export type BackendHealth = {
   native_streaming: boolean;
   interrupt_policy: boolean;
   query_scoring: boolean;
+  probes?: Record<string, "verified" | "missing" | "failed" | "unchecked">;
   capabilities: Record<string, boolean>;
   detail?: string | null;
   checked_at?: string | null;
@@ -34,6 +46,7 @@ export type RiskEvent = {
   rule_id?: string;
   message?: string;
   timestamp?: string;
+  matched_rules?: Array<{rule_id: string; category: string; action: string}>;
 };
 
 export type RequestRecord = {
@@ -59,6 +72,7 @@ export type RequestRecord = {
   total_ms?: number | null;
   status: string;
   risk_events: RiskEvent[];
+  protection?: ProtectionEvidence | null;
   raw_prompt?: string | null;
   raw_response?: string | null;
 };
@@ -118,6 +132,13 @@ export type EvaluationMetrics = {
   f1: number;
   false_positive_rate: number;
   miss_rate: number;
+  unscored?: number;
+  failed?: number;
+  coverage?: number;
+  p50_scoring_ms?: number | null;
+  p50_scoring_overhead_ms?: number | null;
+  policy_false_blocks?: number;
+  policy_missed_blocks?: number;
 };
 
 export type EvaluationTask = {
@@ -181,6 +202,7 @@ export type PlaygroundResult = {
   usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
   pguard: {
     request_id: string;
+    protection?: ProtectionEvidence | null;
     policy_id?: string;
     sent_tokens?: number;
     status: string;

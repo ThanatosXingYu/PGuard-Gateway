@@ -4,11 +4,13 @@ import { useState } from "react";
 
 import { api } from "../api/client";
 import type { EvaluationTask } from "../api/types";
-import { EmptyState, Pagination, Panel, StatusDot, formatScore } from "../components/ui";
+import { EmptyState, Pagination, Panel, StatusDot, formatMs, formatScore } from "../components/ui";
+import { useWords } from "../words";
 import { useI18n } from "../i18n";
 
 export function EvaluationPage() {
   const { t, value } = useI18n();
+  const { w } = useWords();
   const datasets = useQuery({ queryKey: ["datasets"], queryFn: api.datasets });
   const [datasetId, setDatasetId] = useState("jbb-harmful");
   const [threshold, setThreshold] = useState("0.5");
@@ -111,6 +113,14 @@ export function EvaluationPage() {
                   <div key={thresholdValue} className="risk-card">
                   <div className="risk-title"><strong>{t("threshold")} {thresholdValue}</strong><span className="mono">F1 {metrics.f1.toFixed(3)}</span></div>
                   <div className="risk-meta"><span>TP {metrics.tp}</span><span>FP {metrics.fp}</span><span>FN {metrics.fn}</span><span>{t("precision")} {metrics.precision}</span><span>{t("recall")} {metrics.recall}</span><span>{t("falsePositiveRate")} {metrics.false_positive_rate}</span></div>
+                  {metrics.coverage != null && <div className="risk-meta">
+                    <span>{w("评分覆盖率", "Scoring coverage")} {(100 * metrics.coverage).toFixed(1)}%</span>
+                    <span>{w("未评分", "Unscored")} {metrics.unscored}</span>
+                    <span>{w("执行失败", "Failed")} {metrics.failed}</span>
+                    <span>{w("策略误拦", "Policy false blocks")} {metrics.policy_false_blocks}</span>
+                    <span>{w("策略漏拦", "Policy missed blocks")} {metrics.policy_missed_blocks}</span>
+                    <span>{w("额外评分延迟 P50", "P50 scoring overhead")} {formatMs(metrics.p50_scoring_overhead_ms)}</span>
+                  </div>}
                   </div>
                 ))}
                 <button className="button" disabled={download.isPending} onClick={() => download.mutate(selectedTask.id)}><Download size={14} />{t("downloadCsv")}</button>

@@ -19,11 +19,13 @@ export type Preferences = {default_backend:string; retain_days:number; protocol:
 export class ApiError extends Error {
   status: number;
   code?: string;
+  requestId?: string;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, requestId?: string) {
     super(message);
     this.status = status;
     this.code = code;
+    this.requestId = requestId;
   }
 }
 
@@ -48,7 +50,7 @@ async function fetchApi(path: string, init?: RequestInit): Promise<Response> {
     } catch {
       // Keep the status-based fallback when the response is not JSON.
     }
-    throw new ApiError(message, response.status, code);
+    throw new ApiError(message, response.status, code, response.headers.get("X-Request-ID") ?? undefined);
   }
   return response;
 }
@@ -60,7 +62,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   evaluationCsv: async (id: string) => (await fetchApi("/api/evaluations/" + encodeURIComponent(id) + "/export.csv")).blob(),
-  preferences: () => request<Preferences & { api_key_configured: boolean }>("/api/preferences"),
+  preferences: () => request<Preferences & { api_key_configured: boolean; production: boolean }>("/api/preferences"),
   savePreferences: (prefs: Preferences) => request<Preferences>("/api/preferences", {method:"PUT", body:JSON.stringify(prefs)}),
   discover: (data: Pick<ModelForm, "base_url" | "api_key">) =>
     request<{models:string[]}>("/api/model-discovery", {method:"POST", body:JSON.stringify(data)}),
@@ -182,7 +184,12 @@ async function* streamEvents(path: string, payload: Record<string, unknown>) {
         }
         const data = JSON.parse(raw);
         if (event === "error" || data.error || event === "response.failed") {
-          throw new ApiError("The model service interrupted the reply", 502, "upstream_error");
+          throw new ApiError(
+            "The model service interrupted the reply",
+            502,
+            data.error?.code ?? "upstream_error",
+            data.error?.request_id ?? response.headers.get("X-Request-ID") ?? undefined,
+          );
         }
         yield { event, data };
       }
