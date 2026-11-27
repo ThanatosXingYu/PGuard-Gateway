@@ -1,5 +1,6 @@
 import { Activity, ArrowRight, Languages } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import { useAuth } from "../auth";
 import { useI18n } from "../i18n";
@@ -7,7 +8,16 @@ import { useI18n } from "../i18n";
 export function LoginPage() {
   const { login } = useAuth();
   const { language, t, toggleLanguage } = useI18n();
-  const [username, setUsername] = useState("PGuard");
+  const account = useQuery({
+    queryKey: ["login-account"],
+    queryFn: async (): Promise<string> => {
+      const response = await fetch("/api/auth/account");
+      if (!response.ok) throw new Error("Account unavailable");
+      const data = await response.json();
+      if (!data.username) throw new Error("Account unavailable");
+      return data.username;
+    },
+  });
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -16,7 +26,8 @@ export function LoginPage() {
     event.preventDefault();
     setBusy(true);
     setError("");
-    const authenticated = await login(username.trim(), password);
+    if (!account.data) { setBusy(false); return; }
+    const authenticated = await login(account.data, password);
     if (!authenticated) setError(t("invalidCredentials"));
     setBusy(false);
   }
@@ -41,8 +52,10 @@ export function LoginPage() {
         <form className="login-form" onSubmit={submit}>
           <div className="field">
             <label>{t("username")}</label>
-            <input value={username} onChange={(event) => setUsername(event.target.value)}
-              autoComplete="username" aria-label={t("username")} required />
+            <input value={account.data ?? ""} disabled autoComplete="username" aria-label={t("username")} />
+            {account.isError && <button type="button" className="button" onClick={() => void account.refetch()}>
+              {language === "zh" ? "重新读取登录账户" : "Reload account"}
+            </button>}
           </div>
           <div className="field">
             <label>{t("password")}</label>
@@ -50,7 +63,7 @@ export function LoginPage() {
               autoComplete="current-password" autoFocus aria-label={t("password")} />
           </div>
           {error && <div className="error-box">{error}</div>}
-          <button className="button primary login-submit" disabled={busy || !password}>
+          <button className="button primary login-submit" disabled={busy || !password || !account.data}>
             {busy ? t("loggingIn") : t("login")} <ArrowRight size={15} />
           </button>
         </form>

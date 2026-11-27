@@ -17,9 +17,10 @@ export type ModelForm = {
   label: string; model: string; base_url: string; api_key?: string; make_default: boolean;
   upstream_protocol: Protocol;
 };
-export type SampleGroup = "all" | "normal" | "privacy";
+export type SampleGroup = "all" | "normal" | "privacy" | "comparison";
 export type PlaygroundSample = {
   dataset: string; id: string; text: string; group: Exclude<SampleGroup, "all">; origin: "local" | "bundled";
+  historical_privacy_score?: number;
 };
 export type Preferences = {
   default_backend: string; retain_days: number; protocol: Protocol; debug_events: boolean;

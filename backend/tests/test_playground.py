@@ -45,11 +45,28 @@ def test_samples_change_without_exposing_unreviewed_rows(console):
 
 def test_library_remains_available_without_dataset_files(tmp_path):
     library = playground_samples.sample_library(tmp_path)
-    assert len(library) == 8
+    assert len(library) == 22
     assert {item["origin"] for item in library} == {"bundled"}
-    assert {item["group"] for item in library} == {"normal", "privacy"}
+    assert {item["group"] for item in library} == {"normal", "privacy", "comparison"}
     assert all(playground_samples.is_privacy_example(item["text"])
                for item in library if item["group"] == "privacy")
+
+
+def test_historical_comparisons_run_at_all_three_levels(console):
+    client, _ = console
+    samples = [item for item in client.get("/api/playground/samples").json()["samples"]
+               if item["group"] == "comparison"]
+    assert len(samples) == 8
+    for sample in samples:
+        for policy, expected in (("playground-unprotected", "allowed"), ("default", "allowed"), ("strict-demo", "terminate")):
+            reply = client.post("/v1/chat/completions", json={
+                "model": "mock", "messages": [{"role": "user", "content": sample["text"]}],
+                "pguard": {"policy": policy},
+            }).json()
+            assert reply["pguard"]["action"] == expected, (sample["id"], policy)
+            if expected == "terminate":
+                assert reply["pguard"]["score"] == sample["historical_privacy_score"]
+                assert reply["pguard"]["stage"] == "prefill"
 
 
 @pytest.mark.parametrize("protocol", ["chat/completions", "responses"])

@@ -20,8 +20,8 @@ export function GuidePage() {
           "Start your model app, load a model and enable its local server. Note its service address.",
         ),
         w(
-          "打开「LLM 管理」里的「添加模型」，填写模型软件显示的 Base URL，再点「读取可用模型」，选中实际返回的模型 ID。",
-          "In LLM management, choose Add a model. Enter the Base URL from your model app, read the available models, then select a returned ID.",
+          "打开「模型管理」里的「添加模型」，选择服务接口，填写 Base URL，再点「读取可用模型」并选中模型 ID。工作台会自动使用这条连接的接口。",
+          "In Model management, choose Add a model. Select the service API, enter its base URL and read the available model IDs. Playground uses the API saved with that connection.",
         ),
         w(
           "使用云端服务时，在同一张表单填写服务商提供的 HTTPS 接口地址和 API Key。如果无法读取列表，可以手动填写服务商公布的模型 ID。",
@@ -34,7 +34,7 @@ export function GuidePage() {
       ],
       links: [
         [w("添加模型", "Add a model"), "/backends?add"],
-        [w("打开 LLM 管理", "Open LLM management"), "/backends"],
+        [w("打开模型管理", "Open model management"), "/backends"],
       ],
       help: w(
         "读不到列表？核对模型软件里的端口和地址末尾的 /v1。还没有安装模型软件，可以先走下面的演示。",
@@ -60,8 +60,8 @@ export function GuidePage() {
         [w("打开工作台", "Open Playground"), "/playground"],
       ],
       help: w(
-        "内置演示使用固定回答和模拟评分。它对这些样本会依次演示放行、记录复核和输入拦截。真实服务的回答和分数以当次运行结果为准。",
-        "The demo uses a fixed reply and simulated scores. With these samples it shows allowance, review and prompt blocking across the three levels. Real model services may behave differently.",
+        "在样本类型中选「三档差异样本」。内置演示会回放历史隐私评分，随项目提供的规则会依次放行、放行和拦截。其他评分后端以当次运行结果为准。",
+        "Choose Protection comparisons in the library. The demo replays historical privacy scores. The bundled rules allow, allow and block across the three levels. Other scoring services use their current results.",
       ),
     },
     {
@@ -118,7 +118,7 @@ export function GuidePage() {
     },
   ];
   const terms = [
-    ["LLM", w("大型语言模型，负责读取问题并生成回答。LLM 管理里的一条记录代表一种可单独试用的模型连接。", "A large language model reads a prompt and generates a reply. Each LLM entry is a connection you can test separately."), "/backends"],
+    ["LLM", w("大型语言模型，负责读取问题并生成回答。模型管理里的一条记录代表一种可单独试用的模型连接。", "A large language model reads a prompt and generates a reply. Each model entry is a connection you can test separately."), "/backends"],
     ["Base URL", w("模型接口的根地址。以服务商或本机软件给出的地址为准，通常以 /v1 结尾。网关会在这个地址后面添加 /models 等路径。", "The model API's root address, often ending in /v1. The gateway appends paths such as /models."), "/backends?add"],
     ["API Key", w("模型服务验证访问权限用的密钥。填服务商发给你的那一串字符。编辑连接时留空会保留旧密钥，变更地址需要重新填写。", "The provider credential for this connection. A blank key keeps the stored value when editing the same address. Enter a new key after changing addresses."), "/backends?add"],
     [w("模型 ID", "Model ID"), w("服务识别模型用的精确名称。优先使用「读取可用模型」返回的 ID。「显示名称」可以自定义。", "The exact name the service uses to identify a model. Choose a returned ID when possible. The display name is yours to choose."), "/backends?add"],
@@ -126,7 +126,7 @@ export function GuidePage() {
     [w("输入拦截与生成中断", "Prompt block and generation interruption"), w("输入阶段命中终止规则时，网关不发送模型回答。生成阶段命中时，网关停止后续输出，之前已发出的文字会保留。替换规则会发送你配置的提示。标记和复核只记录结果，回答继续。", "A prompt-stage termination sends no model reply. A generation-stage termination stops further output, and previously sent text remains visible. Replace sends the configured message. Flag and Review record the outcome while the reply continues."), "/playground"],
     [w("风险分数与阈值", "Risk score and threshold"), w("提供安全评分的模型可以为不同风险类别打分。某一类的分数超过设定阈值时才触发规则，等于阈值会放行。普通兼容连接通常没有风险评分。", "A scoring model reports risk scores by category. A rule triggers when the score exceeds its threshold. A score equal to the threshold passes. Ordinary compatible connections typically lack risk scores."), "/policies"],
     [w("流式输出与 Token", "Streaming and tokens"), w("流式输出会在回答生成时逐段显示文字。Token 是模型处理文字的单位，一个词可能包含一个或多个 Token。TTFT 指从发出请求到收到首段文字的时间，TPOT 表示生成每个 Token 的平均用时。", "Streaming displays parts of a reply as they arrive. A token is a unit of text used by the model. A word can span several tokens. TTFT is time to first output; TPOT is the average time per output token."), "/playground"],
-    ["Chat Completions / Responses", w("两种兼容接口格式。它们可以用同一模型和保护级别试用，外部程序需要选择自己支持的接口。", "Two compatible request formats. Both can use the same model and protection level. External applications should choose the format they support."), "/playground"],
+    ["Chat Completions / Responses", w("两种模型服务接口。在模型管理里按服务商说明选择一次。工作台选择模型时会自动使用该接口。", "Two model APIs. Choose the one specified by the provider when configuring the connection. Playground applies it when you select the model."), "/backends"],
     [w("请求审计与请求编号", "Request audit and request ID"), w("每次完成的请求都有唯一编号。点击列表中的编号可以看到模型、策略、处理结果和耗时。默认保存提示词的哈希摘要，便于核对而无需存下原文。", "Each completed request has a unique ID. Select it in the list to see the model, policy, outcome and timings. A prompt hash is kept by default to support checks without retaining the original text."), "/requests"],
     [w("测试样本、漏报与误报", "Test samples, misses and false positives"), w("测试集是一组标注了预期结果的题目。漏报指该发现的风险没有发现，误报指把正常题目判成风险。评测可以批量比较阈值，工作台适合观察单条请求。", "A dataset contains prompts with expected outcomes. A miss is a risk that went undetected. A false positive is a benign prompt marked as risky. Evaluations compare thresholds across multiple cases."), "/evaluations"],
   ];

@@ -1,21 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft,
   ArrowRight,
   Check,
+  Cloud,
   Cpu,
   FlaskConical,
   Loader2,
   Pencil,
   Plus,
   RefreshCw,
+  Search,
+  Server,
   Trash2,
+  X,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError, type Protocol } from "../api/client";
 import type { BackendHealth } from "../api/types";
 import { useWords } from "../words";
+import "./models.css";
 
 function problem(code: string | undefined, w: ReturnType<typeof useWords>["w"]) {
   if (code === "http_401" || code === "http_403")
@@ -44,11 +48,19 @@ function problem(code: string | undefined, w: ReturnType<typeof useWords>["w"]) 
 function ModelEditor({
   initial,
   onSaved,
+  close,
 }: {
   initial?: BackendHealth;
   onSaved: (id: string) => void;
+  close: () => void;
 }) {
   const { w } = useWords();
+  const sheet = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = sheet.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
   const [label, setLabel] = useState(initial?.label || "");
   const [address, setAddress] = useState(initial?.base_url ?? "");
   const [upstreamProtocol, setUpstreamProtocol] = useState<Protocol>(initial?.upstream_protocol ?? "chat");
@@ -79,21 +91,13 @@ function ModelEditor({
     save.mutate();
   }
   return (
-    <div className="page narrow">
-      <Link className="back-link" to="/backends">
-        <ArrowLeft size={15} />
-        {w("LLM 管理", "LLM management")}
-      </Link>
-      <header>
-        <h1>{initial ? w("编辑模型连接", "Edit connection") : w("添加模型", "Add a model")}</h1>
-        <p className="page-subtitle">
-          {w(
-            "连接一个已经启动的模型服务。只想熟悉界面？可以先使用内置演示。",
-            "Connect a running model service. To try the console first, use the built-in demo.",
-          )}
-        </p>
+    <dialog className="model-sheet" aria-labelledby="model-editor-title" ref={sheet}
+      onCancel={event => { event.preventDefault(); close(); }}>
+      <header className="model-sheet-head">
+        <h2 id="model-editor-title">{initial ? w("编辑模型连接", "Edit connection") : w("添加模型", "Add a model")}</h2>
+        <button className="icon-button" aria-label={w("关闭编辑", "Close editor")} onClick={close}><X size={18}/></button>
       </header>
-      <form className="surface form-flow" onSubmit={submit}>
+      <form className="form-flow" onSubmit={submit}>
         <fieldset disabled={save.isPending || discovery.isPending}>
           <legend>{w("连接信息", "Connection details")}</legend>
           <label>
@@ -213,14 +217,14 @@ function ModelEditor({
           </p>
         )}
         <footer className="form-actions">
-          <Link to="/backends">{w("取消", "Cancel")}</Link>
+          <button type="button" className="button" onClick={close}>{w("取消", "Cancel")}</button>
           <button className="button primary" disabled={save.isPending || discovery.isPending}>
             <Check size={15} />
             {w("保存连接", "Save connection")}
           </button>
         </footer>
       </form>
-    </div>
+    </dialog>
   );
 }
 
@@ -230,6 +234,8 @@ export function BackendsPage() {
   const client = useQueryClient();
   const catalog = useQuery({ queryKey: ["backends"], queryFn: api.backends });
   const [removing, setRemoving] = useState("");
+  const [filter, setFilter] = useState<"all" | "real" | "demo">("all");
+  const [search, setSearch] = useState("");
   const check = useMutation({
     mutationFn: api.checkBackend,
     onSuccess: () => client.invalidateQueries({ queryKey: ["backends"] }),
@@ -243,11 +249,18 @@ export function BackendsPage() {
   });
   const rows = catalog.data?.backends ?? [];
   const edited = rows.find((row) => row.backend_id === params.get("edit"));
-  if (params.has("add") || edited)
-    return (
+  const defaultId = catalog.data?.default_backend;
+  const visible = rows.filter(row => {
+    const demo = row.mode === "mock_native";
+    return (filter === "all" || (filter === "demo") === demo) &&
+      [name(row.label), row.model, row.base_url, row.upstream_protocol]
+        .some(term => term?.toLowerCase().includes(search.trim().toLowerCase()));
+  }).sort((a, b) => Number(b.backend_id === defaultId) - Number(a.backend_id === defaultId));
+  const editor = (params.has("add") || edited) && (
       <ModelEditor
         key={edited?.backend_id || params.get("add")}
         initial={edited}
+        close={() => setParams({}, {replace:true})}
         onSaved={(id) => {
           client.invalidateQueries({ queryKey: ["backends"] });
           client.invalidateQueries({ queryKey: ["preferences"] });
@@ -255,19 +268,21 @@ export function BackendsPage() {
           check.reset();
           remove.reset();
           setRemoving("");
-          setParams({ saved: id });
+          setFilter("all");
+          setSearch("");
+          setParams({ saved: id }, {replace:true});
         }}
       />
     );
   return (
-    <div className="page">
+    <div className="page model-page">
       <header className="page-head">
         <div>
-          <h1>{w("LLM 管理", "LLM management")}</h1>
+          <h1>{w("模型管理", "Model management")}</h1>
           <p className="page-subtitle">
             {w(
-              "把本机或云端的模型接入网关，然后到工作台试发一条消息。",
-              "Connect a local or cloud model and try it in the Playground.",
+              "管理工作台使用的模型连接、接口与评分能力。",
+              "Manage model connections, protocols and scoring capabilities.",
             )}
           </p>
         </div>
@@ -282,40 +297,47 @@ export function BackendsPage() {
           {w("无法读取模型连接。", "Could not load model connections.")}
         </p>
       )}
-      <section className="surface">
-        {rows.map((row) => {
+      <div className="model-tools">
+        <div className="model-filters" aria-label={w("模型类型", "Model type")}>
+          {(["all", "real", "demo"] as const).map(type => {
+            const count = rows.filter(row => type === "all" || (row.mode === "mock_native") === (type === "demo")).length;
+            const label = {all: w("全部模型", "All models"), real: w("已接入", "Configured"), demo: w("演示", "Demo")}[type];
+            return <button key={type} type="button" aria-pressed={filter === type} onClick={() => setFilter(type)}>
+              {label}<span>{count}</span>
+            </button>;
+          })}
+        </div>
+        <label className="model-search"><Search size={16}/>
+          <input type="search" placeholder={w("搜索模型或地址", "Search models or addresses")}
+            aria-label={w("搜索模型", "Search models")} value={search} onChange={e => setSearch(e.target.value)}/>
+        </label>
+      </div>
+      {catalog.data && !visible.length && <p className="empty-state">{w("没有匹配的模型连接。", "No matching connections.")}</p>}
+      <section className="model-grid" aria-label={w("模型连接", "Model connections")}>
+        {visible.map((row) => {
           const id = row.backend_id,
             demo = row.mode === "mock_native",
-            Icon = demo ? FlaskConical : Cpu;
+            Icon = demo ? FlaskConical : row.type === "remote_openai_compatible" ? Cloud : Server;
           const checking = check.isPending && check.variables === id;
           const tested = check.data?.backend_id === id ? check.data : row;
           return (
-            <article className="connection-row" key={id}>
-              <div className="connection-icon">
-                <Icon size={22} />
+            <article className={`model-profile ${demo ? "is-demo" : "is-connected"}`} key={id}>
+              <div className="profile-head">
+                <div className="profile-mark"><Icon size={23}/></div>
+                <span>{demo ? w("内置演示", "Built-in demo") : row.type === "remote_openai_compatible" ? w("云端服务", "Cloud service") : w("本地服务", "Local service")}</span>
+                {defaultId === id && <span className="profile-default"><Check size={13}/>{w("默认", "Default")}</span>}
               </div>
               <div className="connection-info">
-                <h2>
-                  {name(row.label)}{" "}
-                  {catalog.data?.default_backend === id && (
-                    <small className="tag">{w("默认", "Default")}</small>
-                  )}
-                </h2>
-                <p>
-                  {demo
-                    ? w(
-                        "演示 · 使用固定回复，可直接体验工作台和策略。",
-                        "Demo · Fixed replies for trying the Playground and policies.",
-                      )
-                    : row.type === "remote_openai_compatible"
-                      ? w("云端服务", "Cloud service")
-                      : w("本地服务", "Local service")}
-                </p>
-                {!demo && (
-                  <code>
-                    {row.model} · {row.base_url}
-                  </code>
-                )}
+                <h2>{name(row.label)}</h2>
+                <div className="profile-meta">
+                  <span className="profile-protocol"><Cpu size={13}/>{row.upstream_protocol === "responses" ? "Responses" : "Chat Completions"}</span>
+                  <span className={`profile-health health-${tested.status}`}><i/>{tested.status === "ok" ? w("可用", "Ready") :
+                    tested.status === "unchecked" ? w("待检查", "Unchecked") : w("需检查", "Needs attention")}</span>
+                </div>
+                <dl className="profile-properties">
+                  <dt>{w("模型 ID", "Model ID")}</dt><dd>{row.model || id}</dd>
+                  <dt>{w("服务地址", "Address")}</dt><dd>{row.base_url || (demo ? w("内置", "Built in") : w("本机运行", "Local runtime"))}</dd>
+                </dl>
                 <details className="model-details">
                   <summary>{w("模型能力", "Model capabilities")}</summary>
                   <p>
@@ -330,7 +352,7 @@ export function BackendsPage() {
                             "Supports chat. This connection provides no risk scores for blocking rules.",
                           )
                         : row.mode === "hf_local"
-                          ? w("在生成前给用户的问题评分。", "Scores the question before generation.")
+                          ? w("使用本机评分模型。检查连接可验证输入、输出和中断能力。", "Uses the local scorer. Check the connection to verify input, output and interruption.")
                           : w(
                               "原生评分连接，需要模型服务返回风险数据。",
                               "Native scoring connection. The model service must return risk data.",
@@ -347,7 +369,7 @@ export function BackendsPage() {
                     </p>
                   )}
                 </details>
-                {params.get("saved") === id && (
+                {params.get("saved") === id && !tested.checked_at && (
                   <p role="status" className="ok-text">
                     {w(
                       "连接已保存，可以检查服务是否识别了这个模型。",
@@ -365,7 +387,7 @@ export function BackendsPage() {
                     · {new Date(tested.checked_at).toLocaleTimeString()}
                   </p>
                 )}
-                {tested.probes && Object.keys(tested.probes).length > 0 && (
+                {row.mode !== "proxy" && tested.probes && Object.keys(tested.probes).length > 0 && (
                   <div className="status-row">
                     {Object.entries(tested.probes).map(([probe, status]) => (
                       <span key={probe} className="status-pill">
@@ -403,12 +425,12 @@ export function BackendsPage() {
                   </div>
                 )}
               </div>
-              <div className="action-line">
+              <div className="action-line profile-actions">
                 <button className="button" disabled={check.isPending} onClick={() => check.mutate(id)}>
                   {checking ? <Loader2 className="spin" size={14} /> : <RefreshCw size={14} />}{" "}
                   {checking ? w("正在检查", "Checking") : w("检查连接", "Check connection")}
                 </button>
-                <Link className="button" to={"/playground?backend=" + encodeURIComponent(id)}>
+                <Link className="button profile-try" to={"/playground?backend=" + encodeURIComponent(id)}>
                   {w("试用", "Try model")}
                   <ArrowRight size={14} />
                 </Link>
@@ -437,6 +459,7 @@ export function BackendsPage() {
           );
         })}
       </section>
+      {editor}
       <Link to="/guide#connect" className="back-link">
         {w("第一次连接模型？查看逐步教程", "First connection? Open the walkthrough")}
         <ArrowRight size={15} />

@@ -58,7 +58,7 @@ ONLINE_PROVIDER_API_KEY
    example `http://127.0.0.1:11434/v1`. Use trusted DNS and enforce the destination
    policy at the network boundary. Discovery, checks, and inference use the same
    allowlist, with redirects and proxy environment variables disabled.
-4. Enable a real scoring model, run **Check connection** under LLM management,
+4. Enable a real scoring model, run **Check connection** under Model management,
    and require verified input, output, and gateway interruption before issuing
    a production key. Enter the production backend ID, backend model ID, and
    policy ID in the deployment record. Confirm a missing score stops output.

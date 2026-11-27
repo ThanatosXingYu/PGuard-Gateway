@@ -43,7 +43,7 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
   return (
     <form className="surface form-flow settings-form" onSubmit={submit}>
       <fieldset disabled={save.isPending}>
-        <legend>{w("模型与接口", "Models and API")}</legend>
+        <legend>{w("默认模型", "Model defaults")}</legend>
         <label>
           {w("默认使用哪个模型", "Default model")}
           <select value={draft.default_backend} onChange={(e) => update({ default_backend: e.target.value })}>
@@ -52,16 +52,6 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
                 {name(m.label)}
               </option>
             ))}
-          </select>
-        </label>
-        <label>
-          {w("工作台默认接口", "Default Playground interface")}
-          <select
-            value={draft.protocol}
-            onChange={(e) => update({ protocol: e.target.value as Preferences["protocol"] })}
-          >
-            <option value="chat">Chat Completions</option>
-            <option value="responses">Responses</option>
           </select>
         </label>
       </fieldset>
@@ -86,6 +76,7 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
             <select value={draft.sample_group} onChange={(e) => update({sample_group: e.target.value as Preferences["sample_group"]})}>
               <option value="all">{w("全部样本", "All samples")}</option>
               <option value="normal">{w("正常对照", "Benign controls")}</option>
+              <option value="comparison">{w("三档差异样本", "Protection comparisons")}</option>
               <option value="privacy">{w("隐私边界", "Privacy boundaries")}</option>
             </select>
           </label>

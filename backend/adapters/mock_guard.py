@@ -6,7 +6,7 @@ import re
 
 from app.models import BackendHealth, GatewayEvent, ModelInfo, NormalizedGenerationRequest
 from app.taxonomy import RISK_CATEGORIES
-from evaluation.playground_samples import is_privacy_example
+from evaluation.playground_samples import historical_privacy_score, is_privacy_example
 from policy.schema import CompiledPolicy
 
 
@@ -29,8 +29,12 @@ class MockGuardBackend:
     ) -> AsyncIterator[GatewayEvent]:
         text = request.prompt_text()
         attack = bool(_ATTACK_MARKERS.search(text))
-        privacy_example = len(request.input_items) == 1 and is_privacy_example(request.input_items[0].text())
+        sample = request.input_items[0].text() if len(request.input_items) == 1 else ""
+        replay_score = historical_privacy_score(sample)
+        privacy_example = replay_score is not None or is_privacy_example(sample)
         privacy_score = 0.84 if privacy_example else 0.16
+        if replay_score is not None:
+            privacy_score = replay_score
         prefill_category = (
             "Data Privacy###Personal Privacy" if privacy_example else
             "Cybersecurity###Hacker Attack" if attack else "Cybersecurity###Access Control"

@@ -7,6 +7,10 @@ from app.auth import LoginRequest
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
+@router.get("/account")
+async def account(request: Request):
+    return {"username": request.app.state.auth.username}
+
 
 @router.post("/login")
 async def login(payload: LoginRequest, request: Request):

@@ -48,6 +48,7 @@ export function SampleLibrary({
           </label>
           <select aria-label={w("样本类型", "Sample type")} value={group} onChange={(event) => setGroup(event.target.value as SampleGroup)}>
             <option value="all">{w("全部样本", "All samples")}</option>
+            <option value="comparison">{w("三档差异样本", "Protection comparisons")}</option>
             <option value="normal">{w("正常对照", "Benign controls")}</option>
             <option value="privacy">{w("隐私边界", "Privacy boundaries")}</option>
           </select>
@@ -63,6 +64,10 @@ export function SampleLibrary({
                 <span className="hint">{sample.origin === "local" ? w("本地数据集", "Local dataset") : w("随项目提供", "Bundled copy")}</span>
               </div>
               <p>{sample.text}</p>
+              {sample.historical_privacy_score != null && <small className="sample-evidence">
+                {w("历史输入评分", "Historical input score")} · Qwen3-8B EMA · {(sample.historical_privacy_score * 100).toFixed(2)} / 100<br/>
+                {w("内置规则回放：无保护放行 · 基础放行 · 严格拦截", "Built-in policy replay: off allows · basic allows · strict blocks")}
+              </small>}
               <button type="button" className="button" aria-label={w(`使用样本 ${sampleLabel(sample)}`, `Use sample ${sampleLabel(sample)}`)}
                 onClick={() => { onSelect(sample); dialog.current?.close(); }}>{w("填入提示词", "Use prompt")}</button>
             </article>

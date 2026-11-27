@@ -24,8 +24,6 @@ export function PlaygroundPage() {
   const prefs = useQuery({queryKey:["preferences"],queryFn:api.preferences});
   const backends = useQuery({ queryKey: ["backends"], queryFn: api.backends });
   const policies = useQuery({ queryKey: ["policies"], queryFn: api.policies });
-  const [protocolChoice,setProtocol] = useState<"chat" | "responses" | null>(null);
-  const protocol = protocolChoice ?? prefs.data?.protocol ?? "chat";
   const [backendId, setBackendId] = useState("");
   const [protectionChoice, setProtection] = useState<Protection>();
   const protection = protectionChoice ?? prefs.data?.default_protection ?? "basic";
@@ -64,11 +62,12 @@ export function PlaygroundPage() {
   const [output, setOutput] = useState("");
   const [risks, setRisks] = useState<RiskEvent[]>([]);
   const [result, setResult] = useState<PlaygroundResult | null>(null);
-  const [lastRun, setLastRun] = useState<{protection: Protection; protocol: typeof protocol}>();
+  const [lastRun, setLastRun] = useState<{protection: Protection; protocol: "chat" | "responses"}>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedId, setFailedId] = useState<string>();
   const selectedBackend = backends.data?.backends.find((backend) => backend.backend_id === backendId);
+  const protocol = selectedBackend?.upstream_protocol ?? "chat";
   const available = protection === "off" || policies.data?.policies.some(p => p.id === policyId && p.enabled);
   const levels: Record<Protection, string> = {
     off: w("无保护", "No protection"),
@@ -124,7 +123,7 @@ export function PlaygroundPage() {
       }
     } catch (issue) {
       if (issue instanceof ApiError) setFailedId(issue.requestId);
-      setError(w("回答未完成。请到「LLM 管理」检查连接后重试。","The reply did not finish. Check the connection in LLM management and try again."));
+      setError(w("回答未完成。请到「模型管理」检查连接后重试。","The reply did not finish. Check the connection in Model management and try again."));
     } finally {
       setBusy(false);
     }
@@ -164,10 +163,6 @@ export function PlaygroundPage() {
           <h1>{t("playground")}</h1>
           <p className="page-subtitle">{t("playgroundSubtitle")}</p>
         </div>
-        <div className="segmented">
-          <button disabled={busy} className={protocol === "chat" ? "active" : ""} onClick={() => setProtocol("chat")}>Chat</button>
-          <button disabled={busy} className={protocol === "responses" ? "active" : ""} onClick={() => setProtocol("responses")}>{t("responses")}</button>
-        </div>
       </header>
 
       <div className="workbench">
@@ -180,6 +175,7 @@ export function PlaygroundPage() {
                   <select id="work-model" disabled={busy} value={backendId} onChange={(event) => setBackendId(event.target.value)}>
                     {backends.data?.backends.map((backend) => <option key={backend.backend_id} value={backend.backend_id}>{name(backend.label)}</option>)}
                   </select>
+                  {selectedBackend && <small className="hint" data-testid="model-protocol">{w("连接协议", "Connection protocol")} · {protocol === "responses" ? "Responses" : "Chat Completions"}</small>}
                 </div>
               </div>
               <fieldset className="protection-control">

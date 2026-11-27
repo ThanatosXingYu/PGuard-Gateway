@@ -603,6 +603,13 @@
 .sample-item .button {
   justify-self: start;
 }
+.sample-evidence {
+  padding: 7px 10px;
+  background: #edf4f2;
+  color: #355b50;
+  border-left: 2px solid #75a897;
+  line-height: 1.6;
+}
 .settings-form fieldset + fieldset,
 .settings-key-row {
   border-top: 1px solid var(--line);

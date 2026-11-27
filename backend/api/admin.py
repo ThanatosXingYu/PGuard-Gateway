@@ -51,7 +51,7 @@ async def revoke_application(key_id: str, request: Request):
 
 
 @router.get("/playground/sample")
-def playground_sample(request: Request, exclude: str | None = None, group: Literal["all", "normal", "privacy"] = "privacy"):
+def playground_sample(request: Request, exclude: str | None = None, group: Literal["all", "normal", "privacy", "comparison"] = "privacy"):
     root = _runtime(request).settings.data.evaluation_reference_dir
     sample = random_sample(root, exclude, group)
     if sample is None:
