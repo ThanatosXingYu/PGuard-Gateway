@@ -7,12 +7,24 @@ from adapters.factory import create_backend
 from audit.repository import AuditRepository
 from policy.registry import PolicyRegistry
 from .settings import GatewaySettings, load_backends, load_settings
+from .connections import Connections, Preferences
 
 
 class GatewayRuntime:
     def __init__(self, settings: GatewaySettings | None = None) -> None:
         self.settings = settings or load_settings()
         self.backend_configs = load_backends(self.settings)
+        self.connections = Connections(self.settings.resolve(self.settings.data.runtime_dir), Preferences(
+            default_backend=self.settings.defaults.backend_id,
+            retain_days=self.settings.data.retain_days,
+        ))
+        self.backend_configs.update({
+            key: self.connections.adapter_config(row) for key, row in self.connections.models.items()
+        })
+        prefs = self.connections.preferences
+        self.settings.defaults.backend_id = prefs.default_backend if prefs.default_backend in self.backend_configs else self.settings.defaults.backend_id
+        self.settings.data.retain_days = prefs.retain_days
+        self.checks = {}
         self.backends: dict[str, GuardBackend] = {
             backend_id: create_backend(backend_id, config)
             for backend_id, config in self.backend_configs.items()
@@ -20,6 +32,7 @@ class GatewayRuntime:
         self.policies = PolicyRegistry(
             [self.settings.resolve(path) for path in self.settings.policy_configs],
             self.settings.resolve(self.settings.data.policy_state),
+            self.settings.defaults.policy_id,
         )
         self.audit = AuditRepository(
             self.settings.resolve(self.settings.data.audit_db),

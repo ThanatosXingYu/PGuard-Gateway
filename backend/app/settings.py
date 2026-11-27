@@ -79,6 +79,12 @@ def load_settings(path: Path | None = None) -> GatewaySettings:
     configured = path or Path(os.getenv("PGUARD_GATEWAY_CONFIG", "configs/gateway.yaml"))
     configured = configured if configured.is_absolute() else ROOT / configured
     settings = GatewaySettings.model_validate(_read_yaml(configured))
+    if directory := os.getenv("PGUARD_RUNTIME_DIR"):
+        root = Path(directory).resolve()
+        settings.data.runtime_dir = root
+        settings.data.policy_state = root / "policy-state.json"
+        settings.data.audit_db = root / "gateway.db"
+        settings.data.evaluation_dir = root / "evaluations"
     if os.getenv("PGUARD_DEFAULT_BACKEND"):
         settings.defaults.backend_id = os.environ["PGUARD_DEFAULT_BACKEND"].strip()
     if os.getenv("PGUARD_DEFAULT_POLICY"):

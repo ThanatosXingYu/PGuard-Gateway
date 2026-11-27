@@ -29,7 +29,7 @@ class AuthManager:
         self._sessions: dict[str, UserSession] = {}
 
     def login(self, username: str, password: str) -> tuple[str, UserSession] | None:
-        if not secrets.compare_digest(username, self.username) or not secrets.compare_digest(password, self.password):
+        if not secrets.compare_digest(username.encode(), self.username.encode()) or not secrets.compare_digest(password.encode(), self.password.encode()):
             return None
         token = secrets.token_urlsafe(32)
         session = UserSession(

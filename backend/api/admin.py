@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 from typing import Any
+import os
 
 from fastapi import APIRouter, Depends, Query, Request
 
 from app.errors import GatewayError
 from app.auth import current_session
 from app.runtime import GatewayRuntime
+from app.connections import ConnectionInput, Preferences
+from app.models import BackendHealth
 from app.taxonomy import taxonomy_payload
 from evaluation.dataset_loader import dataset_catalog, load_csv, load_known_dataset
 from evaluation.metrics import summarize_threshold
@@ -32,9 +35,17 @@ async def health(request: Request) -> dict[str, Any]:
 async def list_backends(request: Request) -> dict[str, Any]:
     runtime = _runtime(request)
     values = []
-    for backend_id in runtime.backends:
-        status = await runtime.backends[backend_id].health()
-        values.append(status.model_dump())
+    for backend_id, adapter in runtime.backends.items():
+        config = runtime.backend_configs[backend_id]
+        status = runtime.checks.get(backend_id)
+        if status is None:
+            if adapter.mode in {"mock_native", "hf_local"}:
+                status = await adapter.health()
+            else:
+                status = BackendHealth(backend_id=backend_id, label=config.get("label", backend_id),
+                    type=config["type"], mode=adapter.mode, status="unchecked", model=adapter.model)
+        values.append({**status.model_dump(), "managed": backend_id in runtime.connections.models,
+                       "base_url": config.get("base_url"), "has_key": bool(getattr(adapter, "api_key", ""))})
     return {"backends": values, "default_backend": runtime.settings.defaults.backend_id}
 
 
@@ -44,7 +55,47 @@ async def check_backend(backend_id: str, request: Request) -> dict[str, Any]:
     if backend_id not in runtime.backends:
         raise GatewayError(f"unknown backend: {backend_id}", 404, "backend_not_found")
     status = await runtime.backends[backend_id].health()
+    runtime.checks[backend_id] = status
     return status.model_dump()
+
+
+@router.post("/backends", status_code=201)
+async def add_connection(form: ConnectionInput, request: Request):
+    runtime = _runtime(request)
+    return {"id": runtime.connections.put(runtime, form)}
+
+
+@router.put("/backends/{backend_id}")
+async def edit_connection(backend_id: str, form: ConnectionInput, request: Request):
+    runtime = _runtime(request)
+    key = runtime.connections.put(runtime, form, backend_id)
+    runtime.checks.pop(key, None)
+    return {"id": key}
+
+
+@router.delete("/backends/{backend_id}", status_code=204)
+async def remove_connection(backend_id: str, request: Request):
+    runtime = _runtime(request)
+    runtime.connections.remove(runtime, backend_id)
+    runtime.checks.pop(backend_id, None)
+
+
+@router.get("/preferences")
+async def preferences(request: Request):
+    runtime = _runtime(request)
+    return {**runtime.connections.preferences.model_dump(), "default_backend": runtime.settings.defaults.backend_id,
+            "api_key_configured": bool(os.getenv("PGUARD_API_KEY"))}
+
+
+@router.put("/preferences")
+async def set_preferences(form: Preferences, request: Request):
+    runtime = _runtime(request)
+    if form.default_backend not in runtime.backends:
+        raise GatewayError("Unknown model connection", 400, "backend_not_found")
+    runtime.connections.commit(runtime.connections.models, form)
+    runtime.settings.defaults.backend_id = form.default_backend
+    runtime.settings.data.retain_days = runtime.audit.retain_days = form.retain_days
+    return await preferences(request)
 
 
 @router.get("/taxonomy")

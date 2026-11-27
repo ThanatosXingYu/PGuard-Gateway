@@ -1,0 +1,99 @@
+"""Connections added by the operator, separate from deployment-owned YAML."""
+import json
+import os
+from pathlib import Path
+from uuid import uuid4
+from typing import Literal
+
+from cryptography.fernet import Fernet
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr, model_validator
+
+from .errors import GatewayError
+from .local_state import save_json
+
+
+class ConnectionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    kind: Literal["local", "cloud"] = "local"
+    label: str = Field(min_length=1, max_length=80)
+    base_url: HttpUrl
+    model: str = Field(min_length=1, max_length=200)
+    api_key: SecretStr | None = None
+    make_default: bool = False
+
+    @model_validator(mode="after")
+    def validate_address(self):
+        url = self.base_url
+        if url.username or url.password or url.query or url.fragment:
+            raise ValueError("Use a base URL without embedded credentials, query or fragment")
+        if self.kind == "cloud" and url.scheme != "https":
+            raise ValueError("Cloud connections require HTTPS")
+        return self
+
+
+class Preferences(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    default_backend: str
+    retain_days: int = Field(ge=1, le=3650)
+    debug_events: bool = True
+    protocol: Literal["chat", "responses"] = "chat"
+
+
+class Connections:
+    def __init__(self, directory: Path, defaults: Preferences):
+        self.path = directory / "console.json"
+        state = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
+        self.models = state.get("models", {})
+        self.preferences = Preferences.model_validate(state.get("preferences", defaults))
+
+    def _cipher(self):
+        path = self.path.with_name("model-keys.secret")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as handle:
+                handle.write(Fernet.generate_key())
+        return Fernet(path.read_bytes())
+
+    def commit(self, models, preferences):
+        save_json(self.path, {"models": models, "preferences": preferences.model_dump()})
+        self.models, self.preferences = models, preferences
+
+    def adapter_config(self, row):
+        config = {k: row[k] for k in ("type", "label", "base_url", "model")}
+        if row.get("encrypted_key"):
+            config["connection_key"] = self._cipher().decrypt(row["encrypted_key"].encode()).decode()
+        return config
+
+    def prepare(self, form: ConnectionInput, previous: dict | None):
+        address = str(form.base_url).rstrip("/")
+        # A stored credential must never follow an edit to a different destination.
+        old = previous or {}
+        secret = old.get("encrypted_key") if address == old.get("base_url") else None
+        if form.api_key is not None:
+            key = form.api_key.get_secret_value().strip()
+            secret = self._cipher().encrypt(key.encode()).decode() if key else None
+        return dict(label=form.label, model=form.model, base_url=address, encrypted_key=secret,
+                    type=("local_openai_compatible" if form.kind == "local" else "remote_openai_compatible"))
+
+    def put(self, runtime, form, backend_id=None):
+        if backend_id is not None and backend_id not in self.models:
+            raise GatewayError("Only connections added in the console can be edited", 409, "managed_only")
+        backend_id = backend_id or "model-" + uuid4().hex[:16]
+        row = self.prepare(form, self.models.get(backend_id))
+        config = self.adapter_config(row)
+        from adapters.factory import create_backend
+        adapter = create_backend(backend_id, config)
+        prefs = self.preferences.model_copy(update={"default_backend": backend_id}) if form.make_default else self.preferences
+        self.commit({**self.models, backend_id: row}, prefs)
+        runtime.backend_configs[backend_id] = config
+        runtime.backends[backend_id] = adapter
+        runtime.settings.defaults.backend_id = prefs.default_backend
+        return backend_id
+
+    def remove(self, runtime, backend_id):
+        if backend_id not in self.models:
+            raise GatewayError("Only connections added in the console can be removed", 409, "managed_only")
+        if backend_id == self.preferences.default_backend:
+            raise GatewayError("Choose another default model first", 409, "default_in_use")
+        self.commit({k: v for k, v in self.models.items() if k != backend_id}, self.preferences)
+        del runtime.backend_configs[backend_id], runtime.backends[backend_id]

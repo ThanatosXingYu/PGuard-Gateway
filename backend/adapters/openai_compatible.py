@@ -82,6 +82,7 @@ class OpenAICompatibleBackend:
         self.base_url = str(config.get("base_url", "")).rstrip("/")
         self.model = str(config.get("model", "unknown"))
         self.api_key = os.getenv(str(config.get("api_key_env", "")), "") if config.get("api_key_env") else ""
+        self.api_key = config.get("connection_key") or self.api_key
         self.timeout = float(timeout or config.get("timeout_seconds", 120))
         self.kind = str(config.get("type"))
         self.native = self.kind == "native_sglang_pguard"
@@ -259,6 +260,9 @@ class OpenAICompatibleBackend:
             async with httpx.AsyncClient(timeout=min(10.0, self.timeout)) as client:
                 response = await client.get(f"{self.base_url}/models", headers=self.headers)
                 response.raise_for_status()
+                catalog = response.json()
+                if self.model not in {item.get("id") for item in catalog.get("data", []) if isinstance(item, dict)}:
+                    raise ValueError("model_missing")
             return BackendHealth(
                 backend_id=self.backend_id,
                 label=str(self.config.get("label", self.backend_id)),
@@ -288,7 +292,9 @@ class OpenAICompatibleBackend:
                 native_streaming=self.native,
                 interrupt_policy=bool(self.config.get("interrupt_policy", False)),
                 capabilities=capabilities,
-                detail=type(exc).__name__,
+                detail=(f"http_{exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError)
+                        else "model_missing" if isinstance(exc, ValueError) and str(exc) == "model_missing"
+                        else type(exc).__name__),
                 checked_at=datetime.now(timezone.utc).isoformat(),
             )
 

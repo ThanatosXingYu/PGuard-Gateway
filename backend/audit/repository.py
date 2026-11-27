@@ -62,6 +62,8 @@ class AuditRepository:
 
     def save(self, record: RequestRecord, raw_prompt: str | None = None, raw_response: str | None = None) -> None:
         with self._lock, self._connect() as connection:
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=self.retain_days)).isoformat()
+            connection.execute("DELETE FROM requests WHERE created_at < ?", (cutoff,))
             connection.execute(
                 """
                 INSERT OR REPLACE INTO requests (

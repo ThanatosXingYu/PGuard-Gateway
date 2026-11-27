@@ -172,7 +172,7 @@ class BackendHealth(BaseModel):
     backend_id: str
     label: str
     type: str
-    status: Literal["ok", "unreachable", "not_configured", "error"]
+    status: Literal["ok", "unreachable", "not_configured", "error", "unchecked"]
     mode: Literal["native_sglang", "mock_native", "hf_local", "proxy"]
     model: str | None = None
     variant: str | None = None

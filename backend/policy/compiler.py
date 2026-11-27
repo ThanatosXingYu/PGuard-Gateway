@@ -24,7 +24,7 @@ def compile_policy(document: PolicyDocument) -> CompiledPolicy:
     native_rules = tuple(
         f"{rule.stage}.{rule.category}@{rule.threshold:g}"
         for rule in rules
-        if rule.native_interrupt
+        if document.enabled and rule.native_interrupt and rule.action == "terminate"
     )
     return CompiledPolicy(
         id=document.id,

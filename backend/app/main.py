@@ -16,8 +16,8 @@ from api.openai_compat import router as openai_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.auth = AuthManager()
     app.state.runtime = GatewayRuntime()
+    app.state.auth = AuthManager()
     yield
 
 
