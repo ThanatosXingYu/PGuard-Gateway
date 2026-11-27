@@ -80,6 +80,17 @@ def test_model_discovery(monkeypatch, status, upstream, expected):
             assert response.status_code == 502 and response.json()["error"]["code"] == expected
 
 
+def test_invalid_connection_form_never_echoes_the_entered_secret():
+    with TestClient(create_app()) as client:
+        login(client)
+        response = client.post("/api/backends", json={
+            "kind": "cloud", "label": "Cloud", "model": "test",
+            "base_url": "http://example.invalid/v1", "api_key": "sensitive-test-key",
+        })
+        assert response.status_code == 422
+        assert "sensitive-test-key" not in response.text
+
+
 def test_custom_policy_is_still_active_after_restart():
     with TestClient(create_app()) as client:
         login(client)
