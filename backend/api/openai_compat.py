@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
 
 from app.errors import GatewayError
-from app.auth import api_client_or_session
+from app.auth import api_client_or_session, security
 from app.gateway import (
     GatewayEvent,
     GenerationResult,
@@ -17,7 +17,7 @@ from app.gateway import (
     normalize_responses,
     stream_backend,
 )
-from app.models import ChatCompletionRequest, ModelInfo, ResponsesRequest
+from app.models import ChatCompletionRequest, ResponsesRequest
 from app.runtime import GatewayRuntime
 from app.responses import (
     chat_chunk,
@@ -27,21 +27,28 @@ from app.responses import (
     responses_payload,
 )
 from streaming.sse_parser import encode_sse
+from policy.compiler import compile_policy
+from policy.schema import CompiledPolicy, PolicyDocument, PolicyDefaults, StageDefaults
 
 
 router = APIRouter(prefix="/v1", tags=["openai-compatible"], dependencies=[Depends(api_client_or_session)])
+UNPROTECTED = compile_policy(PolicyDocument(
+    id="playground-unprotected", name="No protection", enabled=False,
+    defaults=PolicyDefaults(response=StageDefaults(holdback_tokens=0)),
+))
 
 
 def _runtime(request: Request) -> GatewayRuntime:
     return request.app.state.runtime
 
 
-def choose_context(
-    runtime: GatewayRuntime,
+async def choose_context(
+    request: Request,
     pguard: Any | None,
     backend_header: str | None,
     policy_header: str | None,
-) -> tuple[str, str]:
+) -> tuple[str, CompiledPolicy]:
+    runtime = _runtime(request)
     backend_id = backend_header or (pguard.backend if pguard else None) or runtime.settings.defaults.backend_id
     policy_id = (
         policy_header
@@ -51,11 +58,15 @@ def choose_context(
     )
     if backend_id not in runtime.backends:
         raise GatewayError(f"unknown backend: {backend_id}", 404, "backend_not_found")
+    if policy_id == UNPROTECTED.id:
+        credentials = await security(request)
+        if policy_header or not credentials or request.app.state.auth.verify(credentials.credentials) is None:
+            raise GatewayError("Unprotected comparison requires a console session", 403, "console_only")
+        return backend_id, UNPROTECTED
     try:
-        runtime.policy(policy_id)
+        return backend_id, runtime.policy(policy_id)
     except KeyError as exc:
         raise GatewayError(f"unknown policy: {policy_id}", 404, "policy_not_found") from exc
-    return backend_id, policy_id
 
 
 @router.get("/models")
@@ -78,10 +89,9 @@ async def chat_completions(
     x_pguard_policy: str | None = Header(default=None),
 ):
     runtime = _runtime(request)
-    backend_id, policy_id = choose_context(runtime, payload.pguard, x_pguard_backend, x_pguard_policy)
+    backend_id, policy = await choose_context(request, payload.pguard, x_pguard_backend, x_pguard_policy)
     request_id = new_request_id()
-    normalized = normalize_chat(payload, backend_id, policy_id, request_id)
-    policy = runtime.policy(policy_id)
+    normalized = normalize_chat(payload, backend_id, policy.id, request_id)
     backend = runtime.backend(backend_id)
 
     async def persist(result: GenerationResult) -> None:
@@ -129,10 +139,9 @@ async def responses(
     x_pguard_policy: str | None = Header(default=None),
 ):
     runtime = _runtime(request)
-    backend_id, policy_id = choose_context(runtime, payload.pguard, x_pguard_backend, x_pguard_policy)
+    backend_id, policy = await choose_context(request, payload.pguard, x_pguard_backend, x_pguard_policy)
     request_id = new_request_id()
-    normalized = normalize_responses(payload, backend_id, policy_id, request_id)
-    policy = runtime.policy(policy_id)
+    normalized = normalize_responses(payload, backend_id, policy.id, request_id)
     backend = runtime.backend(backend_id)
 
     if not payload.stream:

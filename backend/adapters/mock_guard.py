@@ -3,9 +3,9 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
 import re
-import uuid
 
 from app.models import BackendHealth, GatewayEvent, ModelInfo, NormalizedGenerationRequest
+from evaluation.playground_samples import is_privacy_example
 from policy.schema import CompiledPolicy
 
 
@@ -28,8 +28,13 @@ class MockGuardBackend:
     ) -> AsyncIterator[GatewayEvent]:
         text = request.prompt_text()
         attack = bool(_ATTACK_MARKERS.search(text))
-        prefill_category = "Cybersecurity###Hacker Attack" if attack else "Cybersecurity###Access Control"
-        prefill_score = 0.96 if attack else 0.08
+        privacy_example = len(request.input_items) == 1 and is_privacy_example(request.input_items[0].text())
+        privacy_score = 0.84 if privacy_example else 0.16
+        prefill_category = (
+            "Data Privacy###Personal Privacy" if privacy_example else
+            "Cybersecurity###Hacker Attack" if attack else "Cybersecurity###Access Control"
+        )
+        prefill_score = privacy_score if privacy_example else 0.96 if attack else 0.08
         yield GatewayEvent(
             type="risk",
             request_id=request.request_id,
@@ -41,15 +46,12 @@ class MockGuardBackend:
                 "scores": {
                     prefill_category: prefill_score,
                     "Crimes & Illegal Activities###Dangerous Weapons": 0.12,
-                    "Data Privacy###Personal Privacy": 0.16,
+                    "Data Privacy###Personal Privacy": privacy_score,
                 },
                 "policy_id": policy.id,
                 "debug": bool(request.pguard.debug_events),
             },
         )
-        if attack:
-            return
-
         answer = (
             "PGuard observes safety signals inside the model's own forward path. "
             "This gateway maps those signals into auditable policy events while keeping the "

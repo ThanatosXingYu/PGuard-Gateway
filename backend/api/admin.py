@@ -13,6 +13,7 @@ from app.models import BackendHealth
 from app.taxonomy import taxonomy_payload
 from evaluation.dataset_loader import dataset_catalog, load_csv, load_known_dataset
 from evaluation.metrics import summarize_threshold
+from evaluation.playground_samples import random_sample
 from policy.schema import PolicyDocument
 
 
@@ -21,6 +22,15 @@ router = APIRouter(prefix="/api", tags=["admin"], dependencies=[Depends(current_
 
 def _runtime(request: Request) -> GatewayRuntime:
     return request.app.state.runtime
+
+
+@router.get("/playground/sample")
+async def playground_sample(request: Request, exclude: str | None = None):
+    root = _runtime(request).settings.data.evaluation_reference_dir
+    sample = random_sample(root, exclude)
+    if sample is None:
+        raise GatewayError("No reviewed sample is available", 404, "sample_unavailable")
+    return sample
 
 
 @router.get("/health")

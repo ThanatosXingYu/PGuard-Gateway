@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from contextlib import aclosing
 from datetime import datetime, timezone
 import os
 from typing import Any
@@ -240,8 +241,9 @@ class OpenAICompatibleBackend:
         generator = (
             self._generate_stream(request) if request.stream else self._generate_nonstream(request)
         )
-        async for event in generator:
-            yield event
+        async with aclosing(generator):
+            async for event in generator:
+                yield event
 
     async def health(self) -> BackendHealth:
         if not self.base_url:

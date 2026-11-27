@@ -12,6 +12,8 @@ from policy.schema import Action
 def policy_summary(result: GenerationResult) -> dict[str, Any]:
     return {
         "request_id": result.request_id,
+        "policy_id": result.record.policy_id,
+        "sent_tokens": result.record.sent_tokens,
         "status": result.record.status,
         "action": result.record.action.value if result.record.action else "allowed",
         "stage": result.record.stage.value if result.record.stage else None,

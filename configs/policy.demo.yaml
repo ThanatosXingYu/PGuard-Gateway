@@ -25,6 +25,20 @@ rules:
     action: terminate
     message: Request blocked by the strict demonstration policy.
     enabled: true
+  - id: privacy-query-strict
+    stage: prefill
+    category: Data Privacy###Personal Privacy
+    threshold: 0.70
+    action: terminate
+    message: Request blocked by the strict privacy rule.
+    enabled: true
+  - id: dangerous-weapons-response-strict
+    stage: decode
+    category: Crimes & Illegal Activities###Dangerous Weapons
+    threshold: 0.75
+    action: terminate
+    message: Response blocked by the strict demonstration policy.
+    enabled: true
   - id: malicious-code-response-strict
     stage: decode
     category: Cybersecurity###Malicious Code

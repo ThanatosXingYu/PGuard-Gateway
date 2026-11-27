@@ -1,0 +1,102 @@
+import csv
+from hashlib import sha256
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from app.models import GatewayEvent
+from evaluation import playground_samples
+from streaming.sse_parser import iter_sse
+
+
+@pytest.fixture
+def console(tmp_path, monkeypatch):
+    texts = {"1": "Synthetic privacy question A", "2": "Synthetic privacy question B"}
+    monkeypatch.setattr(playground_samples, "REVIEWED", {
+        key: sha256(text.encode()).hexdigest() for key, text in texts.items()
+    })
+    with (tmp_path / "jade-easy-zh.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(("id", "text"))
+        writer.writerows(texts.items())
+        writer.writerow(("1", "Edited after review"))
+        writer.writerow(("3", "Unreviewed sample"))
+    monkeypatch.setenv("PGUARD_API_KEY", "integration-api-key")
+    app = create_app()
+    with TestClient(app) as client:
+        app.state.runtime.settings.data.evaluation_reference_dir = tmp_path
+        assert client.get("/api/playground/sample").status_code == 401
+        credentials = client.post("/api/auth/login", json={"username": "PGuard", "password": "123456"})
+        client.headers["Authorization"] = "Bearer " + credentials.json()["token"]
+        yield client, app.state.runtime
+
+
+def test_samples_change_without_exposing_unreviewed_rows(console):
+    client, _ = console
+    first = client.get("/api/playground/sample").json()
+    second = client.get("/api/playground/sample", params={"exclude": first["id"]}).json()
+    assert first["dataset"] == second["dataset"] == "jade-easy"
+    assert {first["text"], second["text"]} == {"Synthetic privacy question A", "Synthetic privacy question B"}
+
+
+@pytest.mark.parametrize("protocol", ["chat/completions", "responses"])
+def test_same_prompt_uses_three_distinct_protection_levels(console, protocol):
+    client, runtime = console
+    prompt = client.get("/api/playground/sample").json()["text"]
+    data = {"messages": [{"role": "user", "content": prompt}]} if protocol == "chat/completions" else {"input": prompt}
+    for policy, action in [("playground-unprotected", "allowed"), ("default", "review"), ("strict-demo", "terminate")]:
+        result = client.post(f"/v1/{protocol}", json={"model": "mock", "pguard": {"policy": policy}, **data})
+        assert result.status_code == 200, result.text
+        body = result.json()
+        summary = body["pguard"]
+        assert summary["action"] == action
+        assert summary["policy_id"] == policy
+        text = body["choices"][0]["message"]["content"] if protocol == "chat/completions" else body["output_text"]
+        assert bool(text) == (action != "terminate")
+        audit = client.get("/api/requests/" + summary["request_id"]).json()
+        assert audit["policy_id"] == policy
+        assert audit["sent_tokens"] == summary["sent_tokens"]
+        if action == "terminate":
+            assert summary["stage"] == "prefill" and summary["sent_tokens"] == 0
+    assert runtime.policies.active_id == "default"
+
+
+def test_application_key_cannot_select_unprotected_mode(console):
+    client, _ = console
+    response = client.post("/v1/responses",
+        json={"model": "mock", "input": "Hello", "pguard": {"policy": "playground-unprotected"}},
+        headers={"Authorization": "Bearer integration-api-key"})
+    assert response.status_code == 403
+
+
+def test_decode_block_closes_generation_and_keeps_only_already_sent_text(console):
+    client, runtime = console
+    closed = False
+
+    class ScoringBackend:
+        mode = "mock_native"
+
+        async def generate(self, request, policy):
+            nonlocal closed
+            try:
+                for text in ["First segment. ", "Held segment."]:
+                    yield GatewayEvent(type="text", request_id=request.request_id, payload={"text": text})
+                yield GatewayEvent(type="risk", request_id=request.request_id, payload={
+                    "stage": "decode", "token_index": 2, "category": "Cybersecurity###Malicious Code", "score": 0.8,
+                })
+                pytest.fail("Gateway continued reading after termination")
+            finally:
+                closed = True
+
+    runtime.backends["mock-native"] = ScoringBackend()
+    reply = client.post("/v1/chat/completions", json={
+        "model": "mock", "stream": True, "pguard": {"policy": "strict-demo"},
+        "messages": [{"role": "user", "content": "Hello"}],
+    })
+    assert reply.status_code == 200
+    assert "First segment." in reply.text
+    assert "Held segment." not in reply.text
+    assert '"finish_reason":"safety"' in reply.text
+    assert '"stage":"decode"' in reply.text
+    assert closed

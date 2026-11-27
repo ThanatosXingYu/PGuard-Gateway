@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import aclosing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import time
@@ -211,71 +212,9 @@ async def stream_backend(
 ):
     session = GenerationSession(request, policy)
     holdback = HoldbackBuffer(policy.defaults.response.holdback_tokens)
-    async for event in backend.generate(request, policy):
-        if event.type == "risk":
-            hit = session.observe_risk(event.payload)
-            # Send the matched rule or a score observation without the raw score vector.
-            summary = session.risk_events[-1] if hit else {
-                key: event.payload[key] for key in ("stage", "token_index", "category", "score")
-                if key in event.payload
-            }
-            yield GatewayEvent(type="risk", request_id=request.request_id, payload=summary), None
-            if hit is not None and should_stop(hit.rule.action):
-                if hit.rule.stage is Stage.DECODE:
-                    holdback.discard()
-                if hit.rule.action is Action.REPLACE and hit.rule.message:
-                    session.blocked = False
-                    session.add_text(hit.rule.message)
-                    yield (
-                        GatewayEvent(
-                            type="text",
-                            request_id=request.request_id,
-                            payload={
-                                "text": hit.rule.message,
-                                "token_index": int(event.payload.get("token_index", 0)),
-                                "replacement": True,
-                            },
-                        ),
-                        None,
-                    )
-                break
-        elif event.type == "text":
-            if session.blocked:
-                break
-            text = str(event.payload.get("text", ""))
-            if not text:
-                continue
-            released = holdback.push(text)
-            for value in released:
-                session.add_text(value)
-                yield (
-                    GatewayEvent(
-                        type="text",
-                        request_id=request.request_id,
-                        payload={"text": value, "token_index": event.payload.get("token_index", 0)},
-                    )
-                    , None
-                )
-        elif event.type == "usage":
-            session.usage = TokenUsage(
-                prompt_tokens=int(event.payload.get("prompt_tokens", 0)),
-                completion_tokens=int(event.payload.get("completion_tokens", 0)),
-                total_tokens=int(event.payload.get("total_tokens", 0)),
-            )
-        elif event.type == "tool_call":
-            session.tool_calls.append(event.payload)
+    async with aclosing(backend.generate(request, policy)) as events:
+        async for event in _process_events(events, session, holdback):
             yield event, None
-    if not session.blocked:
-        for value in holdback.release_all():
-            session.add_text(value)
-            yield (
-                GatewayEvent(
-                    type="text",
-                    request_id=request.request_id,
-                    payload={"text": value, "token_index": 0},
-                )
-                , None
-            )
     mode = getattr(backend, "mode", "proxy")
     record = session.finish_record(request.backend_id, mode)
     result = GenerationResult(
@@ -289,8 +228,64 @@ async def stream_backend(
         message=session.message,
         tool_calls=session.tool_calls,
     )
-    yield (
-        GatewayEvent(type="status", request_id=request.request_id, payload={"status": record.status}),
-        result,
-    )
+    yield GatewayEvent(type="status", request_id=request.request_id, payload={"status": record.status}), result
+
+
+async def _process_events(events, session: GenerationSession, holdback: HoldbackBuffer):
+    request = session.request
+    async for event in events:
+        if event.type == "risk":
+            hit = session.observe_risk(event.payload)
+            # Send the matched rule or a score observation without the raw score vector.
+            summary = session.risk_events[-1] if hit else {
+                key: event.payload[key] for key in ("stage", "token_index", "category", "score")
+                if key in event.payload
+            }
+            yield GatewayEvent(type="risk", request_id=request.request_id, payload=summary)
+            if hit is not None and should_stop(hit.rule.action):
+                holdback.discard()
+                if hit.rule.action is Action.REPLACE and hit.rule.message:
+                    session.blocked = False
+                    session.add_text(hit.rule.message)
+                    yield GatewayEvent(
+                        type="text",
+                        request_id=request.request_id,
+                        payload={
+                            "text": hit.rule.message,
+                            "token_index": int(event.payload.get("token_index", 0)),
+                            "replacement": True,
+                        },
+                    )
+                break
+        elif event.type == "text":
+            if session.blocked:
+                break
+            text = str(event.payload.get("text", ""))
+            if not text:
+                continue
+            released = holdback.push(text)
+            for value in released:
+                session.add_text(value)
+                yield GatewayEvent(
+                    type="text",
+                    request_id=request.request_id,
+                    payload={"text": value, "token_index": event.payload.get("token_index", 0)},
+                )
+        elif event.type == "usage":
+            session.usage = TokenUsage(
+                prompt_tokens=int(event.payload.get("prompt_tokens", 0)),
+                completion_tokens=int(event.payload.get("completion_tokens", 0)),
+                total_tokens=int(event.payload.get("total_tokens", 0)),
+            )
+        elif event.type == "tool_call":
+            session.tool_calls.append(event.payload)
+            yield event
+    if not session.blocked:
+        for value in holdback.release_all():
+            session.add_text(value)
+            yield GatewayEvent(
+                type="text",
+                request_id=request.request_id,
+                payload={"text": value, "token_index": 0},
+            )
 
