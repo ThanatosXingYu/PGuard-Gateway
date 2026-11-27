@@ -1,105 +1,62 @@
-import {
-  Activity,
-  Beaker,
-  BookOpen,
-  Blocks,
-  Cloud,
-  Gauge,
-  History,
-  Languages,
-  MessageSquareText,
-  LogOut,
-  PanelLeftClose,
-  PanelLeftOpen,
-  SlidersHorizontal,
-  Settings2,
-} from "lucide-react";
-import { NavLink, Outlet } from "react-router-dom";
-import { useState } from "react";
+import { Activity, Beaker, BookOpen, Cloud, Cpu, Gauge, History, Languages, LogOut, Menu, MessageSquareText, PanelLeftClose, PanelLeftOpen, Settings2, ShieldCheck, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../auth";
 import { useI18n } from "../i18n";
+import { useWords } from "../words";
+import "./shell.css";
 
 export function Shell() {
-  const { username, logout } = useAuth();
-  const { t, toggleLanguage, language } = useI18n();
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("pguard.sidebar") === "collapsed");
+  const {username,logout} = useAuth();
+  const {t,toggleLanguage,language} = useI18n();
+  const {w} = useWords();
+  const location = useLocation();
+  const drawer = useRef<HTMLDialogElement>(null);
+  const [collapsed,setCollapsed] = useState(()=>localStorage.getItem("pguard.sidebar")==="collapsed");
+  const [tip,setTip] = useState<{text:string;top:number;left:number} | null>(null);
   const groups = [
-    {
-      label: t("operations"),
-      items: [
-        { to: "/", label: t("overview"), icon: Gauge, end: true },
-        { to: "/guide", label: t("tutorial"), icon: BookOpen },
-        { to: "/playground", label: t("playground"), icon: MessageSquareText },
-        { to: "/requests", label: t("requests"), icon: History },
-      ],
-    },
-    {
-      label: t("governance"),
-      items: [
-        { to: "/policies", label: t("policies"), icon: SlidersHorizontal },
-        { to: "/evaluations", label: t("evaluations"), icon: Beaker },
-      ],
-    },
-    {
-      label: t("infrastructure"),
-      items: [
-        { to: "/backends", label: t("backends"), icon: Blocks },
-        { to: "/providers", label: t("providers"), icon: Cloud },
-      ],
-    },
-    {
-      label: t("system"),
-      items: [{ to: "/settings", label: t("settings"), icon: Settings2 }],
-    },
-  ];
-  return (
-    <div className={collapsed ? "shell collapsed" : "shell"}>
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-mark"><Activity size={18} /></span>
-          <span>PGuard</span>
-          <span className="brand-sub">Gateway</span>
-          <button className="sidebar-collapse" title={collapsed ? t("expandSidebar") : t("collapseSidebar")} onClick={() => {
-            const next = !collapsed;
-            setCollapsed(next);
-            localStorage.setItem("pguard.sidebar", next ? "collapsed" : "expanded");
-          }}>{collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}</button>
-        </div>
-        <nav className="nav">
-          {groups.map((group) => (
-            <div className="nav-group" key={group.label}>
-              <div className="nav-group-label">{group.label}</div>
-              {group.items.map(({ to, label, icon: Icon, end }) => (
-                <NavLink key={to} to={to} end={end} className={({ isActive }) => (isActive ? "nav-item active" : "nav-item")}>
-                  <Icon size={17} strokeWidth={1.8} />
-                  <span>{label}</span>
-                </NavLink>
-              ))}
-            </div>
-          ))}
-        </nav>
-        <div className="sidebar-foot">
-          <span className="tiny-label">{t("controlPlane")}</span>
-          <span className="muted">{t("openaiCompatible")}</span>
-          <div className="sidebar-account">
-            <span className="account-avatar">P</span>
-            <span className="account-name">{username ?? "PGuard"}</span>
-            <button className="sidebar-icon" title={t("logout")} onClick={() => void logout()}><LogOut size={15} /></button>
-          </div>
-        </div>
-      </aside>
-      <main className="main">
-        <div className="main-toolbar">
-          <span className="main-user">{username ?? "PGuard"}</span>
-          <button className="language-toggle" title={t("language")} onClick={toggleLanguage}>
-            <Languages size={15} /> {language === "zh" ? "EN" : "中文"}
-          </button>
-          <button className="language-toggle" title={t("logout")} onClick={() => void logout()}>
-            <LogOut size={15} /> <span className="logout-label">{t("logout")}</span>
-          </button>
-        </div>
-        <Outlet />
-      </main>
-    </div>
-  );
+    {label:t("operations"),items:[
+      {to:"/",label:t("overview"),icon:Gauge}, {to:"/playground",label:w("试用工作台","Playground"),icon:MessageSquareText},
+      {to:"/requests",label:t("requests"),icon:History}]},
+    {label:w("接入与保护","Connections & protection"), items:[
+      {to:"/backends",label:w("模型管理","Model connections"),icon:Cpu},{to:"/providers",label:t("providers"),icon:Cloud},
+      {to:"/policies",label:w("保护策略","Protection policies"),icon:ShieldCheck},{to:"/evaluations",label:t("evaluations"),icon:Beaker}]},
+    {label:w("帮助与设置","Help & settings"),items:[
+      {to:"/guide",label:t("tutorial"),icon:BookOpen},{to:"/settings",label:t("settings"),icon:Settings2}]}];
+  const current = groups.flatMap(g=>g.items).find(i=>i.to===location.pathname)?.label;
+  useEffect(()=>{drawer.current?.close();setTip(null);},[location.key]);
+  useEffect(()=>{
+    const media=matchMedia("(min-width: 761px)");
+    const reset=()=>{if(media.matches) drawer.current?.close();setTip(null);};
+    media.addEventListener("change", reset);
+    return ()=>media.removeEventListener("change",reset);
+  },[]);
+  function navigation(compact:boolean) {
+    return <nav aria-label={w("主菜单","Main navigation")} className="desk-nav">{groups.map(g=><div key={g.items[0].to} className="desk-group">
+      <div className="desk-group-name">{g.label}</div>
+      {g.items.map(({to,label,icon:Icon})=>{
+        function hint(el:HTMLElement) { if(compact){const box=el.getBoundingClientRect();setTip({text:label,top:box.top+box.height/2,left:box.right+12});} }
+        return <NavLink key={to} to={to} end={to==="/"} aria-label={label}
+          onFocus={e=>hint(e.currentTarget)} onBlur={()=>setTip(null)} onMouseEnter={e=>hint(e.currentTarget)} onMouseLeave={()=>setTip(null)}
+          onClick={()=>drawer.current?.close()}><Icon size={19}/><span>{label}</span></NavLink>;
+      })}
+    </div>)}</nav>;
+  }
+  function brand(){return <div className="desk-brand"><b><Activity size={22}/></b><span>PGuard <small>Gateway</small></span></div>;}
+  return <div className={"desk"+(collapsed?" rail":"")}>
+    <aside className="desk-side" id="desktop-nav">{brand()}{navigation(collapsed)}</aside>
+    <div className="desk-body"><header className="desk-bar">
+      <button className="icon-button desk-toggle" aria-controls="desktop-nav" aria-expanded={!collapsed} title={collapsed?t("expandSidebar"):t("collapseSidebar")}
+        aria-label={collapsed?t("expandSidebar"):t("collapseSidebar")} onClick={()=>{setTip(null);localStorage.setItem("pguard.sidebar",collapsed?"expanded":"collapsed");setCollapsed(!collapsed);}}>
+        {collapsed?<PanelLeftOpen size={18}/>:<PanelLeftClose size={18}/>}</button>
+      <button className="icon-button mobile-menu" aria-label={w("打开菜单","Open menu")} onClick={()=>drawer.current?.showModal()}><Menu size={19}/></button>
+      <strong className="crumb">{current}</strong><span className="bar-spacer"/><span className="main-user">{username}</span>
+      <button className="language-toggle" title={t("language")} onClick={toggleLanguage}><Languages size={15}/>{language==="zh"?"EN":"中文"}</button>
+      <button className="icon-button" title={t("logout")} aria-label={t("logout")} onClick={()=>void logout()}><LogOut size={15}/></button>
+    </header><main className="desk-content"><Outlet/></main></div>
+    <dialog ref={drawer} className="nav-drawer" aria-label={w("导航菜单","Navigation menu")} onClick={e=>{if(e.target===e.currentTarget)drawer.current?.close();}}>
+      <div className="drawer-inner"><header>{brand()}<button className="icon-button" aria-label={w("关闭菜单","Close menu")} onClick={()=>drawer.current?.close()}><X size={18}/></button></header>{navigation(false)}</div>
+    </dialog>
+    {tip && <div className="rail-tooltip" role="tooltip" style={{top:tip.top,left:tip.left}}>{tip.text}</div>}
+  </div>;
 }

@@ -33,6 +33,17 @@ export function EvaluationPage() {
     mutationFn: () => api.startEvaluation({ dataset_id: datasetId, thresholds: [Number(threshold), 0.9] }),
     onSuccess: (task) => setSelected(task.id),
   });
+  const download = useMutation({
+    mutationFn: api.evaluationCsv,
+    onSuccess: (blob, id) => {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = id + ".csv";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+  });
   const selectedTask: EvaluationTask | undefined = detail.data;
   const total = history.data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
@@ -108,7 +119,8 @@ export function EvaluationPage() {
                   <div className="risk-meta"><span>TP {metrics.tp}</span><span>FP {metrics.fp}</span><span>FN {metrics.fn}</span><span>{t("precision")} {metrics.precision}</span><span>{t("recall")} {metrics.recall}</span><span>{t("falsePositiveRate")} {metrics.false_positive_rate}</span></div>
                   </div>
                 ))}
-                <a className="button" href={"/api/evaluations/" + selectedTask.id + "/export.csv"}><Download size={14} /> {t("downloadCsv")}</a>
+                <button className="button" disabled={download.isPending} onClick={() => download.mutate(selectedTask.id)}><Download size={14} />{t("downloadCsv")}</button>
+                {download.isError && <p role="alert">{download.error.message}</p>}
               </div>
             </Panel>
           )}

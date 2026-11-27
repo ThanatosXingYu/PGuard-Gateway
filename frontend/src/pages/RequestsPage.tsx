@@ -1,17 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { RequestRecord } from "../api/types";
 import { EmptyState, Panel, StatusDot, formatMs, formatScore, shortTime } from "../components/ui";
 import { useI18n } from "../i18n";
+import { useWords } from "../words";
 
 export function RequestsPage() {
   const { t, value } = useI18n();
-  const [search, setSearch] = useState("");
+  const { w, category } = useWords();
+  const [paramsFromLink] = useSearchParams();
+  const [search, setSearch] = useState(paramsFromLink.get("id") ?? "");
   const [action, setAction] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(paramsFromLink.get("id"));
   const [page, setPage] = useState(0);
   const pageSize = 20;
   const params = new URLSearchParams();
@@ -96,11 +100,12 @@ export function RequestsPage() {
               <div className="stack">
                 <div className="risk-card">
                   <div className="risk-title"><span>{value(current.status)}</span><span className="risk-score">{formatScore(current.score)}</span></div>
-                  <div className="risk-category">{current.category ?? "No risk category"}</div>
+                  <div className="risk-category">{current.category ? category(current.category) : w("没有命中风险规则","No rule matched")}</div>
                   <div className="risk-meta"><span>{value(current.stage)}</span><span>{value(current.action ?? "allowed")}</span><span>{t("firstHit")} {current.first_hit_token ?? "—"}</span></div>
                 </div>
                 <div className="stack">
                   <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("protocol")}</span><span>{current.protocol}</span></div>
+                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{w("模型","Model")}</span><span>{current.model}</span></div>
                   <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("backend")}</span><span>{current.backend_id}</span></div>
                   <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("policy")}</span><span>{current.policy_id}</span></div>
                   <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("promptHash")}</span><span className="mono">{current.prompt_hash.slice(0, 12)}</span></div>

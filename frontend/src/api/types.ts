@@ -4,7 +4,10 @@ export type BackendHealth = {
   backend_id: string;
   label: string;
   type: string;
-  status: "ok" | "unreachable" | "not_configured" | "error";
+  status: "ok" | "unreachable" | "not_configured" | "error" | "unchecked";
+  managed?: boolean;
+  base_url?: string | null;
+  has_key?: boolean;
   mode: BackendMode;
   model?: string | null;
   variant?: string | null;

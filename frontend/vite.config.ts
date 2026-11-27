@@ -7,8 +7,8 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 5173,
     proxy: {
-      "/api": "http://127.0.0.1:8000",
-      "/v1": "http://127.0.0.1:8000",
+      "/api": process.env.PGUARD_DEV_GATEWAY || "http://127.0.0.1:8000",
+      "/v1": process.env.PGUARD_DEV_GATEWAY || "http://127.0.0.1:8000",
     },
   },
   build: {

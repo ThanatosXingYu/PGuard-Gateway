@@ -530,7 +530,8 @@ const I18nContext = createContext<I18nContextValue | null>(null);
 const valueMessages: Record<Language, Record<string, string>> = {
   zh: {
     ok: "正常",
-    unreachable: "不可达",
+    unchecked: "尚未检查",
+    unreachable: "无法连接",
     not_configured: "未配置",
     error: "异常",
     connected: "已连接",
