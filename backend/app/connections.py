@@ -20,6 +20,7 @@ class ConnectionInput(BaseModel):
     model: str = Field(min_length=1, max_length=200)
     api_key: SecretStr | None = None
     make_default: bool = False
+    upstream_protocol: Literal["chat", "responses"] = "chat"
 
     @model_validator(mode="after")
     def validate_address(self):
@@ -37,6 +38,12 @@ class Preferences(BaseModel):
     retain_days: int = Field(ge=1, le=3650)
     debug_events: bool = True
     protocol: Literal["chat", "responses"] = "chat"
+    streaming: bool = True
+    default_protection: Literal["basic", "strict"] = "basic"
+    sample_on_open: bool = True
+    sample_group: Literal["all", "normal", "privacy"] = "all"
+    request_page_size: Literal[10, 20, 50] = 20
+    max_reply_tokens: int | None = Field(default=None, ge=16, le=131072)
 
 
 class Connections:
@@ -60,6 +67,7 @@ class Connections:
 
     def adapter_config(self, row):
         config = {k: row[k] for k in ("type", "label", "base_url", "model")}
+        config["upstream_protocol"] = row.get("upstream_protocol", "chat")
         if row.get("encrypted_key"):
             config["connection_key"] = self._cipher().decrypt(row["encrypted_key"].encode()).decode()
         return config
@@ -74,6 +82,7 @@ class Connections:
             secret = self._cipher().encrypt(key.encode()).decode() if key else None
         kind = form.kind or ("cloud" if form.base_url.scheme == "https" else "local")
         return dict(label=form.label, model=form.model, base_url=address, encrypted_key=secret,
+                    upstream_protocol=form.upstream_protocol,
                     type=("local_openai_compatible" if kind == "local" else "remote_openai_compatible"))
 
     def put(self, runtime, form, backend_id=None):

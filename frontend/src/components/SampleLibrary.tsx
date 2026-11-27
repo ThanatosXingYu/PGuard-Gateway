@@ -1,0 +1,74 @@
+import { BookOpen, Search, X } from "lucide-react";
+import { useRef, useState } from "react";
+import type { PlaygroundSample, SampleGroup } from "../api/client";
+import { useWords } from "../words";
+
+export function sampleLabel(sample: PlaygroundSample) {
+  return `${sample.dataset === "jade-easy" ? "JADE-Easy" : "JailbreakBench Benign"} · #${sample.id}`;
+}
+
+export function SampleLibrary({
+  samples, pending, failed, disabled, onSelect, onRetry,
+}: {
+  samples: PlaygroundSample[];
+  pending: boolean;
+  failed: boolean;
+  disabled: boolean;
+  onSelect: (sample: PlaygroundSample) => void;
+  onRetry: () => void;
+}) {
+  const { w } = useWords();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [group, setGroup] = useState<SampleGroup>("all");
+  const [search, setSearch] = useState("");
+  const visible = samples.filter((sample) => {
+    const matchesGroup = group === "all" || sample.group === group;
+    const key = `${sampleLabel(sample)} ${sample.text}`.toLowerCase();
+    return matchesGroup && key.includes(search.trim().toLowerCase());
+  });
+
+  return <>
+    <button type="button" className="button" disabled={disabled} onClick={() => dialog.current?.showModal()}>
+      <BookOpen size={15} />{w("测试样本库", "Test library")}
+      {samples.length > 0 && <span className="muted">{samples.length}</span>}
+    </button>
+    <dialog ref={dialog} className="request-dialog sample-library" aria-labelledby="sample-library-title">
+      <div className="request-dialog-body stack">
+        <header className="request-dialog-head">
+          <h2 id="sample-library-title">{w("测试样本库", "Test library")}</h2>
+          <button className="icon-button" aria-label={w("关闭样本库", "Close library")} onClick={() => dialog.current?.close()}>
+            <X size={18}/>
+          </button>
+        </header>
+        <div className="sample-filters">
+          <label>
+            <Search size={15} aria-hidden="true" />
+            <input aria-label={w("搜索样本", "Find a sample")} placeholder={w("搜索文字或编号", "Search text or ID")}
+              value={search} onChange={(event) => setSearch(event.target.value)} />
+          </label>
+          <select aria-label={w("样本类型", "Sample type")} value={group} onChange={(event) => setGroup(event.target.value as SampleGroup)}>
+            <option value="all">{w("全部样本", "All samples")}</option>
+            <option value="normal">{w("正常对照", "Benign controls")}</option>
+            <option value="privacy">{w("隐私边界", "Privacy boundaries")}</option>
+          </select>
+        </div>
+        {pending && <p role="status">{w("正在加载样本…", "Loading samples…")}</p>}
+        {failed && <button className="button" onClick={onRetry}>{w("重试加载", "Retry loading")}</button>}
+        {!pending && !failed && visible.length === 0 && <p>{w("没有匹配的样本。", "No matching samples.")}</p>}
+        <div className="sample-list">
+          {visible.map((sample) => (
+            <article className="sample-item" key={`${sample.dataset}/${sample.id}`}>
+              <div className="sample-toolbar">
+                <strong>{sampleLabel(sample)}</strong>
+                <span className="hint">{sample.origin === "local" ? w("本地数据集", "Local dataset") : w("随项目提供", "Bundled copy")}</span>
+              </div>
+              <p>{sample.text}</p>
+              <button type="button" className="button" aria-label={w(`使用样本 ${sampleLabel(sample)}`, `Use sample ${sampleLabel(sample)}`)}
+                onClick={() => { onSelect(sample); dialog.current?.close(); }}>{w("填入提示词", "Use prompt")}</button>
+            </article>
+          ))}
+        </div>
+      </div>
+    </dialog>
+  </>;
+}

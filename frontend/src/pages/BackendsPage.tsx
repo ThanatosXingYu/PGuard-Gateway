@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, ApiError } from "../api/client";
+import { api, ApiError, type Protocol } from "../api/client";
 import type { BackendHealth } from "../api/types";
 import { useWords } from "../words";
 
@@ -51,6 +51,7 @@ function ModelEditor({
   const { w } = useWords();
   const [label, setLabel] = useState(initial?.label || "");
   const [address, setAddress] = useState(initial?.base_url ?? "");
+  const [upstreamProtocol, setUpstreamProtocol] = useState<Protocol>(initial?.upstream_protocol ?? "chat");
   const [model, setModel] = useState(initial?.model || "");
   const [key, setKey] = useState("");
   const [clearKey, setClearKey] = useState(false);
@@ -69,6 +70,7 @@ function ModelEditor({
         model: model.trim(),
         api_key: clearKey ? "" : key || undefined,
         make_default: makeDefault,
+        upstream_protocol: upstreamProtocol,
       }),
     onSuccess: ({ id }) => onSaved(id),
   });
@@ -94,6 +96,13 @@ function ModelEditor({
       <form className="surface form-flow" onSubmit={submit}>
         <fieldset disabled={save.isPending || discovery.isPending}>
           <legend>{w("连接信息", "Connection details")}</legend>
+          <label>
+            {w("服务接口", "Upstream API")}
+            <select value={upstreamProtocol} onChange={(event) => setUpstreamProtocol(event.target.value as Protocol)}>
+              <option value="chat">OpenAI Chat Completions</option>
+              <option value="responses">OpenAI Responses</option>
+            </select>
+          </label>
           <label>
             {w("服务地址（Base URL）", "Service address (Base URL)")}
             <input

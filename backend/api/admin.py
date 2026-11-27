@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 import logging
 import os
 
@@ -16,7 +16,7 @@ from app.models import BackendHealth
 from app.taxonomy import taxonomy_payload
 from evaluation.dataset_loader import dataset_catalog, load_csv, load_known_dataset
 from evaluation.metrics import summarize_threshold
-from evaluation.playground_samples import random_sample
+from evaluation.playground_samples import random_sample, sample_library
 from policy.schema import PolicyDocument
 
 
@@ -51,12 +51,17 @@ async def revoke_application(key_id: str, request: Request):
 
 
 @router.get("/playground/sample")
-async def playground_sample(request: Request, exclude: str | None = None):
+def playground_sample(request: Request, exclude: str | None = None, group: Literal["all", "normal", "privacy"] = "privacy"):
     root = _runtime(request).settings.data.evaluation_reference_dir
-    sample = random_sample(root, exclude)
+    sample = random_sample(root, exclude, group)
     if sample is None:
         raise GatewayError("No reviewed sample is available", 404, "sample_unavailable")
     return sample
+
+
+@router.get("/playground/samples")
+def playground_samples(request: Request):
+    return {"samples": sample_library(_runtime(request).settings.data.evaluation_reference_dir)}
 
 
 @router.get("/health")
@@ -81,7 +86,8 @@ async def list_backends(request: Request) -> dict[str, Any]:
                 status = BackendHealth(backend_id=backend_id, label=config.get("label", backend_id),
                     type=config["type"], mode=adapter.mode, status="unchecked", model=adapter.model)
         values.append({**status.model_dump(), "managed": backend_id in runtime.connections.models,
-                       "base_url": config.get("base_url"), "has_key": bool(getattr(adapter, "api_key", ""))})
+                       "base_url": config.get("base_url"), "has_key": bool(getattr(adapter, "api_key", "")),
+                       "upstream_protocol": config.get("upstream_protocol", "chat")})
     return {"backends": values, "default_backend": runtime.settings.defaults.backend_id}
 
 
@@ -132,6 +138,7 @@ async def preferences(request: Request):
     runtime = _runtime(request)
     return {**runtime.connections.preferences.model_dump(), "default_backend": runtime.settings.defaults.backend_id,
             "production": runtime.production,
+            "gateway_max_reply_tokens": runtime.settings.limits.max_output_tokens,
             "api_key_configured": not runtime.production and bool(os.getenv("PGUARD_API_KEY"))}
 
 
@@ -140,6 +147,8 @@ async def set_preferences(form: Preferences, request: Request):
     runtime = _runtime(request)
     if form.default_backend not in runtime.backends:
         raise GatewayError("Unknown model connection", 400, "backend_not_found")
+    if form.max_reply_tokens and form.max_reply_tokens > runtime.settings.limits.max_output_tokens:
+        raise GatewayError("Reply limit exceeds the gateway maximum", 400, "reply_limit_exceeds_gateway")
     runtime.connections.commit(runtime.connections.models, form)
     runtime.settings.defaults.backend_id = form.default_backend
     runtime.settings.data.retain_days = runtime.audit.retain_days = form.retain_days

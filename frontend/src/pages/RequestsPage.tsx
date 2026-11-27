@@ -19,14 +19,15 @@ export function RequestsPage() {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const [page, setPage] = useState(0);
-  const pageSize = 20;
+  const preferences = useQuery({ queryKey: ["preferences"], queryFn: api.preferences });
+  const pageSize = preferences.data?.request_page_size ?? 20;
   const params = new URLSearchParams();
   if (search) params.set("q", search);
   if (action) params.set("action", action);
   params.set("limit", String(pageSize));
   params.set("offset", String(page * pageSize));
   const suffix = params.toString() ? "?" + params.toString() : "";
-  const list = useQuery({ queryKey: ["requests", search, action, page], queryFn: () => api.requests(suffix) });
+  const list = useQuery({ queryKey: ["requests", search, action, page, pageSize], queryFn: () => api.requests(suffix) });
   const detail = useQuery({
     queryKey: ["request", selected],
     queryFn: () => api.requestDetail(selected!),

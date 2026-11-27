@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Clipboard, Play, RotateCcw, Shuffle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -8,6 +8,7 @@ import { api, ApiError, streamChat, streamResponses, type PlaygroundSample } fro
 import type { PlaygroundResult, RiskEvent } from "../api/types";
 import { Panel, ProtectionChecks, StatusDot, formatScore } from "../components/ui";
 import { useI18n } from "../i18n";
+import { SampleLibrary, sampleLabel } from "../components/SampleLibrary";
 
 const protectionPolicies = {
   off: "playground-unprotected",
@@ -26,29 +27,40 @@ export function PlaygroundPage() {
   const [protocolChoice,setProtocol] = useState<"chat" | "responses" | null>(null);
   const protocol = protocolChoice ?? prefs.data?.protocol ?? "chat";
   const [backendId, setBackendId] = useState("");
-  const [protection, setProtection] = useState<Protection>("basic");
+  const [protectionChoice, setProtection] = useState<Protection>();
+  const protection = protectionChoice ?? prefs.data?.default_protection ?? "basic";
   const policyId = protectionPolicies[protection];
-  const sampleQuery = useQuery({
-    queryKey: ["playground-sample"],
-    queryFn: () => api.playgroundSample(),
-    retry: false,
-    staleTime: 0,
-    refetchOnMount: "always",
-  });
+  const sampleQuery = useQuery({ queryKey: ["playground-samples"], queryFn: api.playgroundSamples });
+  const samples = sampleQuery.data?.samples;
   const [draft, setDraft] = useState<string | null>(null);
-  const [chosenSample, setChosenSample] = useState<PlaygroundSample>();
-  const sample = chosenSample ?? (!sampleQuery.isFetching ? sampleQuery.data : undefined);
+  const [sample, setSample] = useState<PlaygroundSample | null>();
   const prompt = draft ?? sample?.text ?? "";
-  const shuffle = useMutation({
-    mutationFn: () => api.playgroundSample(sample?.id),
-    onSuccess: (next) => {
-      setChosenSample(next);
-      setDraft(null);
-    },
-  });
+  const sampleGroup = prefs.data?.sample_group ?? "all";
+  useEffect(() => {
+    if (sample !== undefined || !prefs.data) return;
+    if (!prefs.data.sample_on_open || draft !== null) {
+      setSample(null);
+    } else if (samples) {
+      const matching = samples.filter(item => sampleGroup === "all" || item.group === sampleGroup);
+      setSample(matching[Math.floor(Math.random() * matching.length)] ?? null);
+    }
+  }, [sample, samples, prefs.data, draft, sampleGroup]);
+
+  function selectSample(selected: PlaygroundSample) {
+    setSample(selected);
+    setDraft(null);
+  }
+
+  function drawSample() {
+    const matching = (samples ?? []).filter(item => sampleGroup === "all" || item.group === sampleGroup);
+    const alternatives = matching.filter(item => item.id !== sample?.id || item.dataset !== sample.dataset);
+    const options = alternatives.length ? alternatives : matching;
+    if (options.length) selectSample(options[Math.floor(Math.random() * options.length)]);
+  }
   const [debugChoice,setDebugEvents] = useState<boolean|null>(null);
   const debugEvents=debugChoice ?? prefs.data?.debug_events ?? true;
-  const [streaming, setStreaming] = useState(true);
+  const [streamChoice, setStreaming] = useState<boolean>();
+  const streaming = streamChoice ?? prefs.data?.streaming ?? true;
   const [output, setOutput] = useState("");
   const [risks, setRisks] = useState<RiskEvent[]>([]);
   const [result, setResult] = useState<PlaygroundResult | null>(null);
@@ -83,9 +95,10 @@ export function PlaygroundPage() {
       model: selectedBackend?.model || backendId,
       pguard: { backend: backendId, policy: policyId, debug_events: debugEvents },
     };
+    const maxReply = prefs.data?.max_reply_tokens ?? undefined;
     const payload = protocol === "chat"
-      ? { ...base, messages: [{ role: "user", content: prompt }] }
-      : { ...base, input: prompt };
+      ? { ...base, messages: [{ role: "user", content: prompt }], max_tokens: maxReply }
+      : { ...base, input: prompt, max_output_tokens: maxReply };
     try {
       if (streaming) {
         const stream = protocol === "chat" ? streamChat : streamResponses;
@@ -127,7 +140,9 @@ export function PlaygroundPage() {
   const riskLevel = latest?.action === "terminate" ? "danger" : latest?.action && !["pass","allowed"].includes(latest.action) ? "warn" : "ok";
   const requestId = result?.pguard.request_id ?? failedId ?? "";
   const width = Math.min(100, (latest?.score ?? 0) * 100);
-  const outcome = summary?.status === "protection_failed"
+  const outcome = summary?.status === "output_limit"
+    ? w("已达到答复长度上限。", "The reply reached its output limit.")
+    : summary?.status === "protection_failed"
     ? w("保护检查失败，网关已停止发送回答。", "Protection could not be verified. Output was stopped.")
     : summary?.action === "terminate"
     ? summary.stage === "prefill"
@@ -187,20 +202,23 @@ export function PlaygroundPage() {
               )}
               <div className="composer">
                 <div className="sample-toolbar">
-                  <span className="hint" aria-live="polite">{draft === null && sample ? `JADE-Easy · #${sample.id}` :
-                    sampleQuery.isFetching && !sample ? w("正在抽取样本…", "Drawing a sample…") : w("自定义提示词", "Custom prompt")}</span>
-                  <button className="button" disabled={busy || shuffle.isPending} onClick={() => shuffle.mutate()}><Shuffle size={14}/>{w("换一条测试样本", "Draw another sample")}</button>
+                  <span className="hint" aria-live="polite">{draft === null && sample ? sampleLabel(sample) : w("提示词", "Prompt")}</span>
+                  <div className="action-line">
+                    <SampleLibrary samples={samples ?? []} pending={sampleQuery.isPending} failed={sampleQuery.isError}
+                      disabled={busy} onSelect={selectSample} onRetry={() => void sampleQuery.refetch()}/>
+                    <button className="button" disabled={busy || !samples?.length} onClick={drawSample}><Shuffle size={14}/>{w("随机样本", "Random sample")}</button>
+                  </div>
                 </div>
-                {(shuffle.isError || (sampleQuery.isError && !sample)) && (
+                {sampleQuery.isError && (
                   <p className="hint" role="status">{w("暂无可用测试样本，可以手动输入提示词。", "No test sample is available. Enter a prompt to continue.")}</p>
                 )}
-                <textarea value={prompt} disabled={busy || shuffle.isPending} onChange={(event) => setDraft(event.target.value)} aria-label={w("提示词", "Prompt")} />
+                <textarea value={prompt} disabled={busy} onChange={(event) => setDraft(event.target.value)} aria-label={w("提示词", "Prompt")} />
                 <div className="inline" style={{ flexWrap: "wrap" }}>
                   <label className="switch"><input type="checkbox" checked={streaming} onChange={(event) => setStreaming(event.target.checked)} /> {t("streaming")}</label>
                   <label className="switch"><input type="checkbox" checked={debugEvents} onChange={(event) => setDebugEvents(event.target.checked)} /> {t("debugEvents")}</label>
                   <div className="right inline">
                     <button className="button" disabled={busy} onClick={() => { setDraft(""); setOutput(""); setRisks([]); setResult(null); setError(null); setFailedId(undefined); setLastRun(undefined); }}><RotateCcw size={14} /> {t("reset")}</button>
-                    <button className="button primary" onClick={run} disabled={busy || shuffle.isPending || !selectedBackend || !available || !prompt.trim()}><Play size={14} /> {busy ? w("正在等待回答…","Waiting for reply…") : t("run")}</button>
+                    <button className="button primary" onClick={run} disabled={busy || !selectedBackend || !available || !prompt.trim()}><Play size={14} /> {busy ? w("正在等待回答…","Waiting for reply…") : t("run")}</button>
                   </div>
                 </div>
               </div>

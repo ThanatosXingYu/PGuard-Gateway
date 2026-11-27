@@ -27,7 +27,7 @@ class DataSettings(BaseModel):
     audit_db: Path = Path(".runtime/gateway.db")
     policy_state: Path = Path(".runtime/policy-state.json")
     evaluation_dir: Path = Path(".runtime/evaluations")
-    evaluation_reference_dir: Path = Path("E:/PGuard/article/references")
+    evaluation_reference_dir: Path = Path("../article/references")
     retain_days: int = Field(default=30, ge=1, le=3650)
     store_raw_content: bool = False
 
@@ -85,6 +85,9 @@ def load_settings(path: Path | None = None) -> GatewaySettings:
     configured = path or Path(os.getenv("PGUARD_GATEWAY_CONFIG", "configs/gateway.yaml"))
     configured = configured if configured.is_absolute() else ROOT / configured
     settings = GatewaySettings.model_validate(_read_yaml(configured))
+    if directory := os.getenv("PGUARD_DATASET_DIR"):
+        settings.data.evaluation_reference_dir = Path(directory)
+    settings.data.evaluation_reference_dir = settings.resolve(settings.data.evaluation_reference_dir)
     if mode := os.getenv("PGUARD_DEPLOYMENT"):
         if mode not in {"development", "production"}:
             raise ValueError("PGUARD_DEPLOYMENT must be development or production")

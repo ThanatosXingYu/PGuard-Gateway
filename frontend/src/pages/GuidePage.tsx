@@ -51,8 +51,8 @@ export function GuidePage() {
           "Choose Try model beside a connection. The Playground selects it for you. The demo link below works without a local model server.",
         ),
         w(
-          "工作台会自动抽一条 JADE-Easy 隐私测试题，并标出样本编号。选「无保护」运行一次，保留原题和模型，再依次切换到「基础保护」「严格保护」运行，对比回答旁的网关处理结果。",
-          "Playground draws a JADE-Easy privacy test and shows its sample ID. Run it with No protection, then keep the prompt and model fixed and repeat with Basic and Strict. Compare the gateway outcomes next to the replies.",
+          "打开「测试样本库」并选「隐私边界」，挑一条样本。保留原题和模型，分别用「基础保护」和「严格保护」运行，对比回复旁的处理结果。开发模式也可以用「无保护」做对照。",
+          "Open the test library and choose a Privacy boundaries sample. Keep the prompt and model fixed and compare the outcomes under Basic and Strict. Development mode also offers a No protection comparison.",
         ),
       ],
       links: [

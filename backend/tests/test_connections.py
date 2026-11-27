@@ -52,6 +52,79 @@ def test_connection_lifecycle_survives_restart(monkeypatch, tmp_path):
         assert key not in [r["backend_id"] for r in client.get("/api/backends").json()["backends"]]
 
 
+def test_workbench_preferences_round_trip_and_validation():
+    preferences = dict(default_backend="mock-native", retain_days=7, protocol="responses", debug_events=False,
+                       streaming=False, default_protection="strict", sample_on_open=False, sample_group="normal",
+                       request_page_size=50, max_reply_tokens=128)
+    with TestClient(create_app()) as client:
+        login(client)
+        assert client.put("/api/preferences", json=preferences).status_code == 200
+        too_large = client.put("/api/preferences", json={**preferences, "max_reply_tokens": 131072})
+        assert too_large.json()["error"]["code"] == "reply_limit_exceeds_gateway"
+        assert client.put("/api/preferences", json={**preferences, "request_page_size": 200}).status_code == 422
+    with TestClient(create_app()) as client:
+        login(client)
+        current = client.get("/api/preferences").json()
+        assert {key: current[key] for key in preferences} == preferences
+
+
+@pytest.mark.parametrize("outcome", ["json", "stream", "incomplete", "disconnect"])
+def test_responses_connection_forwards_protocol_and_audits_result(monkeypatch, outcome):
+    original_async_client = httpx.AsyncClient
+
+    def upstream(request):
+        assert request.url == "https://example.invalid/v1/responses"
+        assert request.headers["authorization"] == "Bearer test-response-credential"
+        payload = json.loads(request.content)
+        assert payload["input"] == [{"role": "user", "content": "Hello"}]
+        assert payload["max_output_tokens"] == 64
+        result = {"status": "completed", "output": [{
+            "type": "message", "content": [{"type": "output_text", "text": "Reply OK"}],
+        }], "usage": {"input_tokens": 4, "output_tokens": 2, "total_tokens": 6}}
+        if outcome == "json":
+            assert not payload["stream"]
+            return httpx.Response(200, json=result)
+        assert payload["stream"]
+        chunks = ["data: " + json.dumps({"type": "response.output_text.delta", "delta": "Reply OK"}) + "\n\n"]
+        if outcome == "incomplete":
+            result.update(status="incomplete", incomplete_details={"reason": "max_output_tokens"})
+            chunks.append("data: " + json.dumps({"type": "response.incomplete", "response": result}) + "\n\n")
+        if outcome == "stream":
+            chunks.append("data: " + json.dumps({"type": "response.completed", "response": result}) + "\n\n")
+        return httpx.Response(200, text="".join(chunks), headers={"content-type": "text/event-stream"})
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original_async_client(
+        **kwargs, transport=httpx.MockTransport(upstream),
+    ))
+    with TestClient(create_app()) as client:
+        login(client)
+        saved = client.post("/api/backends", json={
+            "label": "Responses model", "model": "test", "base_url": "https://example.invalid/v1",
+            "api_key": "test-response-credential", "upstream_protocol": "responses", "make_default": True,
+        })
+        assert saved.status_code == 201
+    with TestClient(create_app()) as client:
+        login(client)
+        catalog = client.get("/api/backends").json()
+        backend = next(item for item in catalog["backends"] if item["backend_id"] == saved.json()["id"])
+        assert backend["upstream_protocol"] == "responses" and backend["has_key"]
+        assert "test-response-credential" not in json.dumps(catalog)
+        reply = client.post("/v1/responses", json={
+            "model": "test", "input": "Hello", "max_output_tokens": 64, "stream": outcome != "json",
+        })
+        expected = {"incomplete": "output_limit", "disconnect": "upstream_disconnected"}.get(outcome, "completed")
+        audit = client.get("/api/requests/" + reply.headers["X-Request-ID"]).json()
+        assert audit["status"] == expected
+        assert audit["protection"]["prefill"] == ("failed" if outcome == "disconnect" else "not_checked")
+        if outcome == "json":
+            assert reply.json()["output_text"] == "Reply OK"
+            assert reply.json()["usage"]["total_tokens"] == 6
+        elif outcome == "disconnect":
+            assert "event: error" in reply.text
+        else:
+            assert "response.output_text.delta" in reply.text and "response.completed" in reply.text
+
+
 @pytest.mark.parametrize(("status", "upstream", "expected"), [
     (200, {"data": [{"id": "one"}, {"id": "one"}, {"id": "two"}, {"id": ""}]}, ["one", "two"]),
     (200, {"data": []}, []),

@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import aclosing
 from datetime import datetime, timezone
 from codecs import getincrementaldecoder
+import json
 import math
 import os
 from typing import Any
@@ -118,6 +119,7 @@ class OpenAICompatibleBackend:
         self.kind = str(config.get("type"))
         self.native = self.kind == "native_sglang_pguard"
         self.mode = "native_sglang" if self.native else "proxy"
+        self.upstream_protocol = config.get("upstream_protocol", "chat")
         self.egress = egress or ModelEgress(False, [])
 
     def _endpoint(self, path: str) -> str:
@@ -278,12 +280,103 @@ class OpenAICompatibleBackend:
     async def generate(
         self, request: NormalizedGenerationRequest, policy: CompiledPolicy
     ) -> AsyncIterator[GatewayEvent]:
-        generator = (
-            self._generate_stream(request) if request.stream or request.require_scoring else self._generate_nonstream(request)
-        )
+        if self.upstream_protocol == "responses":
+            generator = self._generate_responses(request)
+        else:
+            generator = (
+                self._generate_stream(request) if request.stream or request.require_scoring
+                else self._generate_nonstream(request)
+            )
         async with aclosing(generator):
             async for event in generator:
                 yield event
+
+    async def _generate_responses(self, request: NormalizedGenerationRequest) -> AsyncIterator[GatewayEvent]:
+        # This upstream protocol has no score metadata contract.
+        if request.require_scoring:
+            return
+        if request.tools or request.tool_choice not in (None, "none") or any(
+            item.role == "tool" for item in request.input_items
+        ):
+            raise GatewayError("This connection supports text requests only", 400, "tools_not_supported")
+        payload = {
+            "model": request.model,
+            "input": [{"role": item.role, "content": item.content} for item in request.input_items],
+            "stream": request.stream,
+        }
+        if request.instructions:
+            payload["instructions"] = request.instructions
+        if request.max_output_tokens is not None:
+            payload["max_output_tokens"] = request.max_output_tokens
+        if request.temperature is not None:
+            payload["temperature"] = request.temperature
+        limit = max(1048576, (request.max_output_bytes or 262144) * 16)
+        async with httpx.AsyncClient(timeout=self.timeout, trust_env=False, follow_redirects=False) as client:
+            async with client.stream("POST", self._endpoint("/responses"), headers=self.headers, json=payload) as response:
+                response.raise_for_status()
+                if request.stream:
+                    async for event in self._responses_stream(request, response, limit):
+                        yield event
+                    return
+                content = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if len(content) + len(chunk) > limit:
+                        raise GatewayError("Model response exceeded the response budget", 502, "upstream_response_limit")
+                    content.extend(chunk)
+        data = json.loads(content)
+        blocks = [
+            part.get("text", "") for item in data.get("output", []) if item.get("type") == "message"
+            for part in item.get("content", []) if part.get("type") == "output_text"
+        ]
+        text = data.get("output_text") or "".join(blocks)
+        self._check_responses_result(data)
+        if text:
+            yield GatewayEvent(type="text", request_id=request.request_id, payload={"text": text})
+        yield self._responses_usage(request, data)
+        if data.get("status") == "incomplete":
+            yield self._responses_incomplete(request, data)
+
+    @staticmethod
+    def _check_responses_result(data):
+        if data.get("error") or data.get("status") in {"failed", "cancelled"}:
+            raise GatewayError("Model failed to generate a reply", 502, "upstream_failed")
+        if any(item.get("type") in {"function_call", "custom_tool_call"} for item in data.get("output", [])):
+            raise GatewayError("This connection returned a tool call", 502, "tools_not_supported")
+
+    @staticmethod
+    def _responses_usage(request, data):
+        usage = data.get("usage") or {}
+        return GatewayEvent(type="usage", request_id=request.request_id, payload={
+            "prompt_tokens": usage.get("input_tokens", 0),
+            "completion_tokens": usage.get("output_tokens", 0),
+            "total_tokens": usage.get("total_tokens", 0),
+        })
+
+    @staticmethod
+    def _responses_incomplete(request, data):
+        details = data.get("incomplete_details") or {}
+        if details.get("reason") != "max_output_tokens":
+            raise GatewayError("Model returned an incomplete reply", 502, "upstream_incomplete")
+        return GatewayEvent(type="status", request_id=request.request_id, payload={"reason": "output_limit"})
+
+    async def _responses_stream(self, request, response, limit):
+        async for message in iter_sse(_bounded_lines(response, limit)):
+            if message.done:
+                break
+            event = message.json()
+            kind = event.get("type") or message.event
+            if kind in {"error", "response.failed"} or event.get("error"):
+                raise GatewayError("Model reported a stream error", 502, "upstream_stream_error")
+            if kind == "response.output_text.delta" and event.get("delta"):
+                yield GatewayEvent(type="text", request_id=request.request_id, payload={"text": event["delta"]})
+            if kind in {"response.completed", "response.incomplete"}:
+                data = event.get("response") or {}
+                self._check_responses_result(data)
+                yield self._responses_usage(request, data)
+                if kind == "response.incomplete":
+                    yield self._responses_incomplete(request, data)
+                return
+        raise GatewayError("Model stream ended without a final response", 502, "upstream_disconnected")
 
     async def health(self) -> BackendHealth:
         if not self.base_url:
@@ -300,7 +393,7 @@ class OpenAICompatibleBackend:
         mode = "native_sglang" if self.native else "proxy"
         capabilities = {
             "chat_completions": True,
-            "responses": False,
+            "responses": self.upstream_protocol == "responses",
             "sse": True,
             "risk_events": False,
             "query_scoring": False,
@@ -354,7 +447,7 @@ class OpenAICompatibleBackend:
             id=self.model,
             capabilities={
                 "chat_completions": True,
-                "responses": False,
+                "responses": self.upstream_protocol == "responses",
                 "streaming": True,
                 "pguard_native": self.native,
             },

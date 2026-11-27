@@ -13,7 +13,7 @@ data:
   audit_db: .runtime/gateway.db
   policy_state: .runtime/policy-state.json
   evaluation_dir: .runtime/evaluations
-  evaluation_reference_dir: E:/PGuard/article/references
+  evaluation_reference_dir: ../article/references
   retain_days: 30
   store_raw_content: false
 

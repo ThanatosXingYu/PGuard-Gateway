@@ -38,6 +38,7 @@ GET    /api/applications
 POST   /api/applications
 DELETE /api/applications/{id}
 GET    /api/playground/sample
+GET    /api/playground/samples
 GET    /api/backends
 POST   /api/model-discovery
 POST   /api/backends

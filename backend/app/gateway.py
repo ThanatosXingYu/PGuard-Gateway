@@ -388,6 +388,8 @@ async def _process_events(events, session: GenerationSession, holdback: Holdback
                 break
             session.tool_calls.append(event.payload)
             yield event
+        elif event.type == "status" and event.payload.get("reason") == "output_limit":
+            session.failure = "output_limit"
     if request.require_scoring and not session.blocked and not session.verified_prefill:
         session.reject("missing_prefill_scores", Stage.PREFILL)
     if session.blocked:

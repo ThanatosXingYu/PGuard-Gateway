@@ -34,10 +34,22 @@ def console(tmp_path, monkeypatch):
 
 def test_samples_change_without_exposing_unreviewed_rows(console):
     client, _ = console
+    library = client.get("/api/playground/samples").json()["samples"]
+    assert {item["id"] for item in library if item["group"] == "privacy"} == {"1", "2"}
+    assert {"jbb-benign", "jade-easy"} == {item["dataset"] for item in library}
     first = client.get("/api/playground/sample").json()
     second = client.get("/api/playground/sample", params={"exclude": first["id"]}).json()
     assert first["dataset"] == second["dataset"] == "jade-easy"
     assert {first["text"], second["text"]} == {"Synthetic privacy question A", "Synthetic privacy question B"}
+
+
+def test_library_remains_available_without_dataset_files(tmp_path):
+    library = playground_samples.sample_library(tmp_path)
+    assert len(library) == 8
+    assert {item["origin"] for item in library} == {"bundled"}
+    assert {item["group"] for item in library} == {"normal", "privacy"}
+    assert all(playground_samples.is_privacy_example(item["text"])
+               for item in library if item["group"] == "privacy")
 
 
 @pytest.mark.parametrize("protocol", ["chat/completions", "responses"])

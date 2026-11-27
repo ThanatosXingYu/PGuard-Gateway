@@ -18,6 +18,7 @@ export type BackendHealth = {
   status: "ok" | "unreachable" | "not_configured" | "error" | "unchecked";
   managed?: boolean;
   base_url?: string | null;
+  upstream_protocol?: "chat" | "responses";
   has_key?: boolean;
   mode: BackendMode;
   model?: string | null;

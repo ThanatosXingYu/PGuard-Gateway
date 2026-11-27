@@ -12,9 +12,22 @@ import { getSessionToken } from "../auth";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
-export type ModelForm = {label:string; model:string; base_url:string; api_key?:string; make_default:boolean};
-export type PlaygroundSample = {dataset:string; id:string; text:string};
-export type Preferences = {default_backend:string; retain_days:number; protocol:"chat" | "responses"; debug_events:boolean};
+export type Protocol = "chat" | "responses";
+export type ModelForm = {
+  label: string; model: string; base_url: string; api_key?: string; make_default: boolean;
+  upstream_protocol: Protocol;
+};
+export type SampleGroup = "all" | "normal" | "privacy";
+export type PlaygroundSample = {
+  dataset: string; id: string; text: string; group: Exclude<SampleGroup, "all">; origin: "local" | "bundled";
+};
+export type Preferences = {
+  default_backend: string; retain_days: number; protocol: Protocol; debug_events: boolean;
+  streaming: boolean; default_protection: "basic" | "strict"; sample_on_open: boolean;
+  sample_group: SampleGroup; request_page_size: 10 | 20 | 50; max_reply_tokens: number | null;
+};
+export type ApplicationBinding = {name: string; backend_id: string; policy_id: string};
+export type ApplicationKey = ApplicationBinding & {id: string; model_id: string | null};
 
 export class ApiError extends Error {
   status: number;
@@ -62,12 +75,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   evaluationCsv: async (id: string) => (await fetchApi("/api/evaluations/" + encodeURIComponent(id) + "/export.csv")).blob(),
-  preferences: () => request<Preferences & { api_key_configured: boolean; production: boolean }>("/api/preferences"),
+  preferences: () => request<Preferences & { api_key_configured: boolean; production: boolean; gateway_max_reply_tokens: number }>("/api/preferences"),
   savePreferences: (prefs: Preferences) => request<Preferences>("/api/preferences", {method:"PUT", body:JSON.stringify(prefs)}),
   discover: (data: Pick<ModelForm, "base_url" | "api_key">) =>
     request<{models:string[]}>("/api/model-discovery", {method:"POST", body:JSON.stringify(data)}),
-  playgroundSample: (exclude?: string) =>
-    request<PlaygroundSample>("/api/playground/sample" + (exclude ? `?exclude=${encodeURIComponent(exclude)}` : "")),
+  playgroundSamples: () => request<{samples: PlaygroundSample[]}>("/api/playground/samples"),
+  applications: () => request<{applications: ApplicationKey[]}>("/api/applications"),
+  issueApplication: (data: ApplicationBinding) => request<ApplicationKey & {key: string}>("/api/applications", {
+    method: "POST", body: JSON.stringify(data),
+  }),
+  revokeApplication: (id: string) => request<void>(`/api/applications/${encodeURIComponent(id)}`, {method:"DELETE"}),
   saveModel: (id: string | undefined, data: ModelForm) => request<{id:string}>(id ? "/api/backends/" + id : "/api/backends",
     {method:id ? "PUT" : "POST", body:JSON.stringify(data)}),
   removeModel: (id: string) => request<void>("/api/backends/" + id, {method:"DELETE"}),
