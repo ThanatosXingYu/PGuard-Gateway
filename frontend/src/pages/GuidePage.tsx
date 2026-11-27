@@ -28,8 +28,8 @@ export function GuidePage() {
           "For a cloud model, use the same form with the provider's HTTPS API address and API key. If discovery is unavailable, enter the provider's published model ID.",
         ),
         w(
-          "显示名称可以写「我的助手」。点击「保存连接」，回到列表后点击「检查连接」。如果服务商不提供列表，点「试用」发送一条消息也可以确认连接。",
-          "Give the model a familiar display name, save it and check the connection. If the provider has no catalogue, use Try model to send a test message instead.",
+          "在编辑页点「测试连通性」，可以看到读取服务模型列表的往返耗时。保存后，在模型卡片点「测试回复」，网关会发送一条要求只回复 ok 的消息。",
+          "Choose Test connectivity in the editor to measure the round trip for the model list. After saving, select Test reply on the model card to send a message asking for just ok.",
         ),
       ],
       links: [

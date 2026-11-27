@@ -4,17 +4,17 @@ import {
   Check,
   Cloud,
   Cpu,
-  FlaskConical,
   Loader2,
   Pencil,
   Plus,
   RefreshCw,
   Search,
+  Send,
   Server,
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError, type Protocol } from "../api/client";
 import type { BackendHealth } from "../api/types";
@@ -45,6 +45,40 @@ function problem(code: string | undefined, w: ReturnType<typeof useWords>["w"]) 
   );
 }
 
+function ModelActions({ row, children }: { row: BackendHealth; children: ReactNode }) {
+  const { w } = useWords();
+  const reply = useMutation({
+    mutationFn: async () => {
+      const start = performance.now();
+      const base = { model: row.model ?? row.backend_id, pguard: { backend: row.backend_id }, stream: false };
+      const prompt = "Reply with only the lowercase word ok.";
+      const result = row.upstream_protocol === "responses"
+        ? await api.responses({ ...base, input: prompt, max_output_tokens: 64 })
+        : await api.chat({ ...base, messages: [{ role: "user", content: prompt }], max_tokens: 64 });
+      const text = result.choices[0]?.message.content?.trim() ?? "";
+      return { text, matched: result.pguard.status === "completed" && text.toLowerCase() === "ok",
+        elapsed: Math.round(performance.now() - start), requestId: result.pguard.request_id, status: result.pguard.status };
+    },
+  });
+  return <>
+    {reply.data && <div role="status" className={`profile-test-result ${reply.data.matched ? "ok-text" : "bad-text"}`}>
+      <span>{reply.data.matched ? w("已收到 ok", "Received ok") :
+        reply.data.status === "completed" ? w("已收到回复，内容与 ok 不符", "Reply differed from ok") :
+          w("请求未正常完成", "Request did not complete")} · {reply.data.elapsed} ms</span>
+      {!reply.data.matched && reply.data.text && <q>{reply.data.text.slice(0, 120)}</q>}
+      <Link to={"/requests?id=" + encodeURIComponent(reply.data.requestId)}>{w("查看请求记录", "View request")}</Link>
+    </div>}
+    {reply.isError && <p role="alert" className="profile-test-result bad-text">{w("回复测试失败，请检查连接配置。", "Reply test failed. Check the connection settings.")}</p>}
+    <div className="action-line profile-actions">
+      <button type="button" className="button" disabled={reply.isPending} onClick={() => reply.mutate()}>
+        {reply.isPending ? <Loader2 className="spin" size={14}/> : <Send size={14}/>}
+        {reply.isPending ? w("等待回复", "Waiting for reply") : w("测试回复", "Test reply")}
+      </button>
+      {children}
+    </div>
+  </>;
+}
+
 function ModelEditor({
   initial,
   onSaved,
@@ -68,8 +102,18 @@ function ModelEditor({
   const [key, setKey] = useState("");
   const [clearKey, setClearKey] = useState(false);
   const [makeDefault, setDefault] = useState(false);
+  const readCatalog = () => api.discover({
+    base_url: address.trim(), api_key: clearKey ? "" : key || undefined, connection_id: initial?.backend_id,
+  });
+  const latency = useMutation({
+    mutationFn: async () => {
+      const started = performance.now();
+      const { models } = await readCatalog();
+      return { ms: Math.round(performance.now() - started), listed: models.includes(model.trim()) };
+    },
+  });
   const discovery = useMutation({
-    mutationFn: () => api.discover({ base_url: address.trim(), api_key: key || undefined }),
+    mutationFn: readCatalog,
     onSuccess: ({ models }) => {
       if (models.length === 1) setModel(models[0]);
     },
@@ -98,11 +142,11 @@ function ModelEditor({
         <button className="icon-button" aria-label={w("关闭编辑", "Close editor")} onClick={close}><X size={18}/></button>
       </header>
       <form className="form-flow" onSubmit={submit}>
-        <fieldset disabled={save.isPending || discovery.isPending}>
+        <fieldset disabled={save.isPending || discovery.isPending || latency.isPending}>
           <legend>{w("连接信息", "Connection details")}</legend>
           <label>
             {w("服务接口", "Upstream API")}
-            <select value={upstreamProtocol} onChange={(event) => setUpstreamProtocol(event.target.value as Protocol)}>
+            <select value={upstreamProtocol} onChange={(event) => { setUpstreamProtocol(event.target.value as Protocol); latency.reset(); }}>
               <option value="chat">OpenAI Chat Completions</option>
               <option value="responses">OpenAI Responses</option>
             </select>
@@ -117,6 +161,7 @@ function ModelEditor({
                 setAddress(e.target.value);
                 setKey("");
                 setClearKey(false);
+                latency.reset();
                 discovery.reset();
               }}
               placeholder="https://api.example.com/v1"
@@ -135,6 +180,7 @@ function ModelEditor({
               value={key}
               onChange={(e) => {
                 setKey(e.target.value);
+                latency.reset();
                 discovery.reset();
               }}
               placeholder={
@@ -149,6 +195,7 @@ function ModelEditor({
               <input type="checkbox" checked={clearKey} onChange={(e) => {
                 setClearKey(e.target.checked);
                 setKey("");
+                latency.reset();
                 discovery.reset();
               }}/>
               {w("清除已保存的密钥", "Remove saved key")}
@@ -160,7 +207,7 @@ function ModelEditor({
               required
               maxLength={200}
               value={model}
-              onChange={(e) => setModel(e.target.value)}
+              onChange={(e) => { setModel(e.target.value); latency.reset(); }}
               placeholder={w("填写服务中显示的完整名称", "Exact name from the service")}
             />
           </label>
@@ -168,15 +215,14 @@ function ModelEditor({
             type="button"
             className="button"
             disabled={!address.trim()}
-            onClick={() => discovery.mutate()}
+            onClick={() => { latency.reset(); discovery.mutate(); }}
           >
             <RefreshCw size={14} />
             {discovery.isPending ? w("正在读取…", "Reading…") : w("读取可用模型", "Read available models")}
           </button>
           {discovery.isError && (
             <p role="alert">
-              {problem((discovery.error as ApiError).code, w)}{" "}
-              {initial?.has_key && w("读取列表时请重新输入密钥。", "Re-enter the key for discovery.")}
+              {problem((discovery.error as ApiError).code, w)}
             </p>
           )}
           {discovery.data && (
@@ -184,7 +230,7 @@ function ModelEditor({
               {w("从返回的列表中选择", "Choose from the returned list")}
               <select
                 value={discovery.data.models.includes(model) ? model : ""}
-                onChange={(e) => setModel(e.target.value)}
+                onChange={(e) => { setModel(e.target.value); latency.reset(); }}
               >
                 <option value="">
                   {discovery.data.models.length
@@ -211,14 +257,25 @@ function ModelEditor({
             {w("设为默认模型", "Use as default model")}
           </label>
         </fieldset>
+        {latency.data && <p role="status" className="model-draft-result">
+          {w("服务可达", "Service reachable")} · {w("模型列表往返耗时", "Model catalog round trip")} {latency.data.ms} ms
+          {model.trim() && <small>{latency.data.listed ? w("列表中已找到此模型。", "The catalog lists this model.") :
+            w("服务列表中未找到此模型 ID。", "The catalog does not list this model ID.")}</small>}
+        </p>}
+        {latency.isError && <p role="alert" className="error-box">{problem((latency.error as ApiError).code, w)}</p>}
         {save.isError && (
           <p role="alert" className="error-box">
             {w("保存失败，请检查地址和必填项。", "Could not save. Check the address and required fields.")}
           </p>
         )}
         <footer className="form-actions">
+          <button type="button" className="button" disabled={save.isPending || latency.isPending || discovery.isPending || !address.trim()}
+            onClick={() => latency.mutate()}>
+            {latency.isPending ? <Loader2 className="spin" size={14}/> : <RefreshCw size={14}/>}
+            {latency.isPending ? w("正在测试", "Testing") : w("测试连通性", "Test connectivity")}
+          </button>
           <button type="button" className="button" onClick={close}>{w("取消", "Cancel")}</button>
-          <button className="button primary" disabled={save.isPending || discovery.isPending}>
+          <button className="button primary" disabled={save.isPending || discovery.isPending || latency.isPending}>
             <Check size={15} />
             {w("保存连接", "Save connection")}
           </button>
@@ -234,8 +291,8 @@ export function BackendsPage() {
   const client = useQueryClient();
   const catalog = useQuery({ queryKey: ["backends"], queryFn: api.backends });
   const [removing, setRemoving] = useState("");
-  const [filter, setFilter] = useState<"all" | "real" | "demo">("all");
   const [search, setSearch] = useState("");
+  const [revision, setRevision] = useState(0);
   const check = useMutation({
     mutationFn: api.checkBackend,
     onSuccess: () => client.invalidateQueries({ queryKey: ["backends"] }),
@@ -247,15 +304,13 @@ export function BackendsPage() {
       client.invalidateQueries({ queryKey: ["backends"] });
     },
   });
-  const rows = catalog.data?.backends ?? [];
+  const rows = (catalog.data?.backends ?? []).filter(row => row.mode !== "mock_native");
   const edited = rows.find((row) => row.backend_id === params.get("edit"));
   const defaultId = catalog.data?.default_backend;
-  const visible = rows.filter(row => {
-    const demo = row.mode === "mock_native";
-    return (filter === "all" || (filter === "demo") === demo) &&
-      [name(row.label), row.model, row.base_url, row.upstream_protocol]
-        .some(term => term?.toLowerCase().includes(search.trim().toLowerCase()));
-  }).sort((a, b) => Number(b.backend_id === defaultId) - Number(a.backend_id === defaultId));
+  const visible = rows.filter(row =>
+    [name(row.label), row.model, row.base_url, row.upstream_protocol]
+      .some(term => term?.toLowerCase().includes(search.trim().toLowerCase()))
+  ).sort((a, b) => Number(b.backend_id === defaultId) - Number(a.backend_id === defaultId));
   const editor = (params.has("add") || edited) && (
       <ModelEditor
         key={edited?.backend_id || params.get("add")}
@@ -268,7 +323,7 @@ export function BackendsPage() {
           check.reset();
           remove.reset();
           setRemoving("");
-          setFilter("all");
+          setRevision(value => value + 1);
           setSearch("");
           setParams({ saved: id }, {replace:true});
         }}
@@ -298,61 +353,47 @@ export function BackendsPage() {
         </p>
       )}
       <div className="model-tools">
-        <div className="model-filters" aria-label={w("模型类型", "Model type")}>
-          {(["all", "real", "demo"] as const).map(type => {
-            const count = rows.filter(row => type === "all" || (row.mode === "mock_native") === (type === "demo")).length;
-            const label = {all: w("全部模型", "All models"), real: w("已接入", "Configured"), demo: w("演示", "Demo")}[type];
-            return <button key={type} type="button" aria-pressed={filter === type} onClick={() => setFilter(type)}>
-              {label}<span>{count}</span>
-            </button>;
-          })}
-        </div>
+        <h2 className="model-count">{w("已接入模型", "Configured models")} <span>{rows.length}</span></h2>
         <label className="model-search"><Search size={16}/>
           <input type="search" placeholder={w("搜索模型或地址", "Search models or addresses")}
             aria-label={w("搜索模型", "Search models")} value={search} onChange={e => setSearch(e.target.value)}/>
         </label>
       </div>
-      {catalog.data && !visible.length && <p className="empty-state">{w("没有匹配的模型连接。", "No matching connections.")}</p>}
+      {catalog.data && !visible.length && <p className="empty-state">{rows.length
+        ? w("没有匹配的模型连接。", "No matching connections.") : w("点击「添加模型」接入第一个模型。", "Add a model to create your first connection.")}</p>}
       <section className="model-grid" aria-label={w("模型连接", "Model connections")}>
         {visible.map((row) => {
-          const id = row.backend_id,
-            demo = row.mode === "mock_native",
-            Icon = demo ? FlaskConical : row.type === "remote_openai_compatible" ? Cloud : Server;
+          const id = row.backend_id;
+          const Icon = row.type === "remote_openai_compatible" ? Cloud : Server;
           const checking = check.isPending && check.variables === id;
           const tested = check.data?.backend_id === id ? check.data : row;
           return (
-            <article className={`model-profile ${demo ? "is-demo" : "is-connected"}`} key={id}>
+            <article className="model-profile" key={id}>
               <div className="profile-head">
                 <div className="profile-mark"><Icon size={23}/></div>
-                <span>{demo ? w("内置演示", "Built-in demo") : row.type === "remote_openai_compatible" ? w("云端服务", "Cloud service") : w("本地服务", "Local service")}</span>
+                <span>{row.type === "remote_openai_compatible" ? w("云端服务", "Cloud service") : w("本地服务", "Local service")}</span>
                 {defaultId === id && <span className="profile-default"><Check size={13}/>{w("默认", "Default")}</span>}
               </div>
               <div className="connection-info">
                 <h2>{name(row.label)}</h2>
                 <div className="profile-meta">
                   <span className="profile-protocol"><Cpu size={13}/>{row.upstream_protocol === "responses" ? "Responses" : "Chat Completions"}</span>
-                  <span className={`profile-health health-${tested.status}`}><i/>{tested.status === "ok" ? w("可用", "Ready") :
-                    tested.status === "unchecked" ? w("待检查", "Unchecked") : w("需检查", "Needs attention")}</span>
+                  {tested.checked_at && <span className={`profile-health health-${tested.status}`}><i/>{tested.status === "ok" ? w("服务可达", "Reachable") : w("需检查", "Needs attention")}</span>}
                 </div>
                 <dl className="profile-properties">
                   <dt>{w("模型 ID", "Model ID")}</dt><dd>{row.model || id}</dd>
-                  <dt>{w("服务地址", "Address")}</dt><dd>{row.base_url || (demo ? w("内置", "Built in") : w("本机运行", "Local runtime"))}</dd>
+                  <dt>{w("服务地址", "Address")}</dt><dd>{row.base_url || w("本机运行", "Local runtime")}</dd>
                 </dl>
                 <details className="model-details">
                   <summary>{w("模型能力", "Model capabilities")}</summary>
                   <p>
-                    {demo
-                      ? w(
-                          "使用演示分数，可以练习规则和查看记录。",
-                          "Uses demo scores for trying rules and reviewing records.",
-                        )
-                      : row.mode === "proxy"
+                    {row.mode === "proxy"
                         ? w(
                             "支持聊天。这个连接不提供风险分数，网关无法据此执行拦截规则。",
                             "Supports chat. This connection provides no risk scores for blocking rules.",
                           )
                         : row.mode === "hf_local"
-                          ? w("使用本机评分模型。检查连接可验证输入、输出和中断能力。", "Uses the local scorer. Check the connection to verify input, output and interruption.")
+                          ? w("使用本机评分模型。", "Uses the local scorer.")
                           : w(
                               "原生评分连接，需要模型服务返回风险数据。",
                               "Native scoring connection. The model service must return risk data.",
@@ -368,21 +409,23 @@ export function BackendsPage() {
                       {w("评分组件", "Scoring head")} · {row.guard_head}
                     </p>
                   )}
+                  {row.mode !== "proxy" && <button className="button" disabled={check.isPending} onClick={() => check.mutate(id)}>
+                    {checking ? <Loader2 className="spin" size={14}/> : <RefreshCw size={14}/>}
+                    {w("验证评分能力", "Verify scoring capabilities")}
+                  </button>}
                 </details>
                 {params.get("saved") === id && !tested.checked_at && (
                   <p role="status" className="ok-text">
                     {w(
-                      "连接已保存，可以检查服务是否识别了这个模型。",
-                      "Connection saved. Check that the service lists this model.",
+                      "连接已保存。",
+                      "Connection saved.",
                     )}
                   </p>
                 )}
-                {tested.checked_at && (!demo || check.data?.backend_id === id) && (
+                {tested.checked_at && (
                   <p role="status" className={tested.status === "ok" ? "ok-text" : "bad-text"}>
                     {tested.status === "ok"
-                      ? demo
-                        ? w("演示可用", "Demo available")
-                        : w("服务已连接，模型可用", "Connected; model available")
+                      ? w("上次服务检查", "Last service check")
                       : problem(tested.detail ?? undefined, w)}{" "}
                     · {new Date(tested.checked_at).toLocaleTimeString()}
                   </p>
@@ -425,11 +468,7 @@ export function BackendsPage() {
                   </div>
                 )}
               </div>
-              <div className="action-line profile-actions">
-                <button className="button" disabled={check.isPending} onClick={() => check.mutate(id)}>
-                  {checking ? <Loader2 className="spin" size={14} /> : <RefreshCw size={14} />}{" "}
-                  {checking ? w("正在检查", "Checking") : w("检查连接", "Check connection")}
-                </button>
+              <ModelActions key={`${id}-${revision}`} row={row}>
                 <Link className="button profile-try" to={"/playground?backend=" + encodeURIComponent(id)}>
                   {w("试用", "Try model")}
                   <ArrowRight size={14} />
@@ -454,7 +493,7 @@ export function BackendsPage() {
                     </button>
                   </>
                 )}
-              </div>
+              </ModelActions>
             </article>
           );
         })}

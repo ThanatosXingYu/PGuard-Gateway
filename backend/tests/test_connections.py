@@ -164,6 +164,33 @@ def test_invalid_connection_form_never_echoes_the_entered_secret():
         assert "sensitive-test-key" not in response.text
 
 
+def test_draft_discovery_uses_saved_key_only_at_saved_destination(monkeypatch):
+    calls = []
+
+    async def get_models(self, url, *, headers):
+        calls.append((url, headers.get("Authorization")))
+        return httpx.Response(200, json={"data": [{"id": "test"}]}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get_models)
+    with TestClient(create_app()) as client:
+        login(client)
+        url = "https://example.invalid/v1"
+        key = client.post("/api/backends", json={
+            "label": "original", "model": "test", "base_url": url, "api_key": "stored",
+        }).json()["id"]
+        initial = client.get("/api/backends").json()
+        for patch in ({}, {"api_key": ""}, {"api_key": "edited"}, {"base_url": "https://other.invalid/v1"}):
+            result = client.post("/api/model-discovery", json={"base_url": url, "connection_id": key, **patch})
+            assert result.json() == {"models": ["test"]}
+        assert [auth for _, auth in calls] == ["Bearer stored", None, "Bearer edited", None]
+        assert calls[-1][0] == "https://other.invalid/v1/models"
+        after = client.get("/api/backends").json()
+        original = next(row for row in initial["backends"] if row["backend_id"] == key)
+        assert next(row for row in after["backends"] if row["backend_id"] == key) == original
+        missing = client.post("/api/model-discovery", json={"base_url": url, "connection_id": "missing"})
+        assert missing.status_code == 404 and len(calls) == 4
+
+
 def test_custom_policy_is_still_active_after_restart():
     with TestClient(create_app()) as client:
         login(client)

@@ -78,7 +78,7 @@ export const api = {
   evaluationCsv: async (id: string) => (await fetchApi("/api/evaluations/" + encodeURIComponent(id) + "/export.csv")).blob(),
   preferences: () => request<Preferences & { api_key_configured: boolean; production: boolean; gateway_max_reply_tokens: number }>("/api/preferences"),
   savePreferences: (prefs: Preferences) => request<Preferences>("/api/preferences", {method:"PUT", body:JSON.stringify(prefs)}),
-  discover: (data: Pick<ModelForm, "base_url" | "api_key">) =>
+  discover: (data: Pick<ModelForm, "base_url" | "api_key"> & {connection_id?: string}) =>
     request<{models:string[]}>("/api/model-discovery", {method:"POST", body:JSON.stringify(data)}),
   playgroundSamples: () => request<{samples: PlaygroundSample[]}>("/api/playground/samples"),
   applications: () => request<{applications: ApplicationKey[]}>("/api/applications"),

@@ -7,17 +7,19 @@
 }
 .model-page { gap: 22px; }
 .model-tools { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); }
-.model-filters { display: flex; gap: 12px; }
-.model-filters button { display: inline-flex; align-items: center; gap: 6px; background: transparent; color: var(--muted); padding: 14px 4px; border: 0; border-bottom: 2px solid transparent; }
-.model-filters button[aria-pressed=true] { color: #126650; font-weight: 650; border-color: #21836b; }
-.model-filters span { padding: 1px 5px; border-radius: 4px; background: #e2e9e6; font: 12px/1.45 monospace; }
+.model-count { display: flex; align-items: center; gap: 8px; padding-block: 12px; font-size: 15px; }
+.model-count span { padding: 2px 5px; background: #e2e9e6; border-radius: 4px; font: 12px/1.45 monospace; }
+.model-draft-result { padding: 10px; border-left: 3px solid var(--teal); background: var(--teal-soft); font-size: 14px; }
+.model-draft-result small { display: block; margin-top: 5px; }
+.profile-test-result { display: flex; flex-wrap: wrap; gap: 5px 10px; padding: 8px 14px; font-size: 13px; overflow-wrap: anywhere; }
+.profile-test-result.ok-text { color: #226448; }
+.profile-test-result.bad-text { color: #974637; }
 .model-search { display: flex; align-items: center; gap: 7px; background: white; padding-inline: 10px; border: 1px solid var(--line); border-radius: 5px; color: var(--muted); }
 .model-search input { width: 190px; min-width: 0; border: 0; background: transparent; }
 .model-search:focus-within { outline: 2px solid var(--teal); }
 .model-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,300px),1fr)); gap: 16px; align-items: stretch; }
 .model-profile { background: white; border: 1px solid #c9d7d3; border-radius: 7px; min-width: 0; overflow: hidden; display: flex; flex-direction: column; }
 .profile-head { display: flex; align-items: center; gap: 9px; padding: 15px 17px; background: #e4f2ed; color: #235f50; font-size: 13px; font-weight: 600; }
-.is-demo .profile-head { background: #e9edf7; color: #48597b; }
 .profile-mark { display: grid; place-items: center; width: 36px; height: 36px; background: white; border-radius: 6px; }
 .profile-default { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: #745422; background: #fff6dc; border: 1px solid #e5d4a5; border-radius: 4px; padding: 2px 6px; }
 .model-profile .connection-info { padding: 17px; flex: auto; min-width: 0; }
@@ -42,6 +44,5 @@
 @media (max-width: 660px) {
   .model-tools { align-items: stretch; flex-direction: column-reverse; gap: 0; }
   .model-search input { width: 100%; }
-  .model-filters { justify-content: space-between; }
   .model-grid { grid-template-columns: minmax(0,1fr); }
 }

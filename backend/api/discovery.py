@@ -15,18 +15,27 @@ class DiscoveryInput(BaseModel):
     kind: Literal["local", "cloud"] | None = None
     base_url: HttpUrl
     api_key: SecretStr | None = None
+    connection_id: str | None = None
 
 
 @router.post("")
 async def discover(form: DiscoveryInput, request: Request):
     try:
-        connection = ConnectionInput(**form.model_dump(), model="discovery", label="discovery")
+        connection = ConnectionInput(**form.model_dump(exclude={"connection_id"}), model="discovery", label="discovery")
     except ValueError as exc:
         raise GatewayError("Invalid service address", 400, "invalid_address") from exc
-    address = request.app.state.runtime.egress.check(str(connection.base_url))
+    runtime = request.app.state.runtime
+    address = runtime.egress.check(str(connection.base_url))
     headers = {"Accept": "application/json"}
-    if form.api_key:
-        headers["Authorization"] = "Bearer " + form.api_key.get_secret_value()
+    key = form.api_key.get_secret_value().strip() if form.api_key is not None else ""
+    if form.connection_id is not None:
+        saved = runtime.connections.models.get(form.connection_id)
+        if saved is None:
+            raise GatewayError("Model connection not found", 404, "backend_not_found")
+        if form.api_key is None and address == saved["base_url"]:
+            key = runtime.backend(form.connection_id).api_key
+    if key:
+        headers["Authorization"] = "Bearer " + key
     try:
         async with httpx.AsyncClient(timeout=6, trust_env=False, follow_redirects=False) as client:
             response = await client.get(address + "/models", headers=headers)
