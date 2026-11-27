@@ -181,6 +181,8 @@ export type PlaygroundResult = {
   usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number };
   pguard: {
     request_id: string;
+    policy_id?: string;
+    sent_tokens?: number;
     status: string;
     action: string;
     stage?: string | null;

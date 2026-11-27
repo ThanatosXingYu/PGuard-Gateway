@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api/model-discovery", dependencies=[Depends(current_
 
 
 class DiscoveryInput(BaseModel):
-    kind: Literal["local", "cloud"] = "local"
+    kind: Literal["local", "cloud"] | None = None
     base_url: HttpUrl
     api_key: SecretStr | None = None
 

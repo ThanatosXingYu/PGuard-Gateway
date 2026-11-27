@@ -14,7 +14,7 @@ from .local_state import save_json
 
 class ConnectionInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    kind: Literal["local", "cloud"] = "local"
+    kind: Literal["local", "cloud"] | None = None
     label: str = Field(min_length=1, max_length=80)
     base_url: HttpUrl
     model: str = Field(min_length=1, max_length=200)
@@ -72,8 +72,9 @@ class Connections:
         if form.api_key is not None:
             key = form.api_key.get_secret_value().strip()
             secret = self._cipher().encrypt(key.encode()).decode() if key else None
+        kind = form.kind or ("cloud" if form.base_url.scheme == "https" else "local")
         return dict(label=form.label, model=form.model, base_url=address, encrypted_key=secret,
-                    type=("local_openai_compatible" if form.kind == "local" else "remote_openai_compatible"))
+                    type=("local_openai_compatible" if kind == "local" else "remote_openai_compatible"))
 
     def put(self, runtime, form, backend_id=None):
         if backend_id is not None and backend_id not in self.models:

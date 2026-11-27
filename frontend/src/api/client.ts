@@ -12,7 +12,8 @@ import { getSessionToken } from "../auth";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
-export type ModelForm = {kind:"local" | "cloud"; label:string; model:string; base_url:string; api_key?:string; make_default:boolean};
+export type ModelForm = {label:string; model:string; base_url:string; api_key?:string; make_default:boolean};
+export type PlaygroundSample = {dataset:string; id:string; text:string};
 export type Preferences = {default_backend:string; retain_days:number; protocol:"chat" | "responses"; debug_events:boolean};
 
 export class ApiError extends Error {
@@ -61,8 +62,10 @@ export const api = {
   evaluationCsv: async (id: string) => (await fetchApi("/api/evaluations/" + encodeURIComponent(id) + "/export.csv")).blob(),
   preferences: () => request<Preferences & { api_key_configured: boolean }>("/api/preferences"),
   savePreferences: (prefs: Preferences) => request<Preferences>("/api/preferences", {method:"PUT", body:JSON.stringify(prefs)}),
-  discover: (data: Pick<ModelForm, "base_url" | "kind" | "api_key">) =>
+  discover: (data: Pick<ModelForm, "base_url" | "api_key">) =>
     request<{models:string[]}>("/api/model-discovery", {method:"POST", body:JSON.stringify(data)}),
+  playgroundSample: (exclude?: string) =>
+    request<PlaygroundSample>("/api/playground/sample" + (exclude ? `?exclude=${encodeURIComponent(exclude)}` : "")),
   saveModel: (id: string | undefined, data: ModelForm) => request<{id:string}>(id ? "/api/backends/" + id : "/api/backends",
     {method:id ? "PUT" : "POST", body:JSON.stringify(data)}),
   removeModel: (id: string) => request<void>("/api/backends/" + id, {method:"DELETE"}),

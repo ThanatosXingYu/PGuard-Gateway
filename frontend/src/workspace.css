@@ -459,3 +459,117 @@
     gap: 12px;
   }
 }
+.protection-control {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.protection-control legend {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.protection-control .back-link {
+  margin-left: 10px;
+}
+.sample-toolbar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.reply-outcome {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-left: 3px solid var(--teal);
+  background: var(--teal-soft);
+  font-size: 14px;
+}
+.reply-outcome.blocked {
+  border-color: var(--red);
+  background: var(--red-soft);
+}
+.guide-glossary {
+  margin: 12px 0 0;
+}
+.guide-glossary > div {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 16px;
+}
+.guide-glossary dt {
+  font-weight: 650;
+}
+.guide-glossary dd {
+  margin: 5px 0 0;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.guide-glossary a {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: #176d5e;
+}
+.listing-page {
+  min-height: calc(100dvh - 120px);
+}
+.listing-footer {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+.selectable-row {
+  cursor: pointer;
+}
+.selectable-row:hover, .selectable-row:focus-within {
+  background: #eef5f2;
+}
+.record-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #176d5e;
+  white-space: nowrap;
+}
+.record-button:hover {
+  border-color: #a1beb2;
+}
+.request-dialog {
+  width: min(640px, calc(100vw - 24px));
+  max-height: min(760px, calc(100dvh - 28px));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+}
+.request-dialog::backdrop {
+  background: rgb(19 33 31 / 55%);
+}
+.request-dialog-body {
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.request-dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+@media (max-width: 520px) {
+  .protection-control .back-link {
+    display: flex;
+    margin: 8px 0 0;
+  }
+  .request-dialog-body {
+    padding: 12px;
+  }
+}

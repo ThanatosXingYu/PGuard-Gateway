@@ -1,21 +1,23 @@
 import { useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
-import { useState } from "react";
+import { FileText, Search, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import type { RequestRecord } from "../api/types";
-import { EmptyState, Panel, StatusDot, formatMs, formatScore, shortTime } from "../components/ui";
+import { EmptyState, Pagination, Panel, StatusDot, formatMs, formatScore, shortTime } from "../components/ui";
 import { useI18n } from "../i18n";
 import { useWords } from "../words";
 
 export function RequestsPage() {
   const { t, value } = useI18n();
   const { w, category } = useWords();
-  const [paramsFromLink] = useSearchParams();
-  const [search, setSearch] = useState(paramsFromLink.get("id") ?? "");
+  const [paramsFromLink, setParamsFromLink] = useSearchParams();
+  const [search, setSearch] = useState("");
   const [action, setAction] = useState("");
-  const [selected, setSelected] = useState<string | null>(paramsFromLink.get("id"));
+  const selected = paramsFromLink.get("id");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLElement | null>(null);
   const [page, setPage] = useState(0);
   const pageSize = 20;
   const params = new URLSearchParams();
@@ -32,10 +34,27 @@ export function RequestsPage() {
   });
   const current: RequestRecord | undefined = detail.data ?? list.data?.items.find((item) => item.request_id === selected);
   const total = list.data?.total ?? 0;
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  useEffect(() => {
+    const sheet = dialog.current;
+    if (selected && sheet && !sheet.open) sheet.showModal();
+    if (!selected && sheet?.open) {
+      sheet.close();
+      trigger.current?.focus();
+    }
+  }, [selected]);
+
+  function select(id: string | null) {
+    if (id && document.activeElement instanceof HTMLElement) trigger.current = document.activeElement;
+    setParamsFromLink((previous) => {
+      const next = new URLSearchParams(previous);
+      if (id) next.set("id", id);
+      else next.delete("id");
+      return next;
+    }, {replace: true});
+  }
 
   return (
-    <div className="page">
+    <div className="page listing-page">
       <header className="page-head">
         <div>
           <span className="eyebrow">{t("requestAudit")}</span>
@@ -44,7 +63,7 @@ export function RequestsPage() {
         </div>
       </header>
 
-      <div className="split">
+      <div>
         <div className="stack">
           <Panel title={t("actionFilter")}>
             <div className="toolbar">
@@ -64,11 +83,6 @@ export function RequestsPage() {
               </div>
             </div>
           </Panel>
-          <div className="pagination">
-            <button className="button" disabled={page === 0} onClick={() => setPage((current) => current - 1)}>{t("previousPage")}</button>
-            <span>{t("page")} {page + 1} {t("pageOf")} {pageCount} · {total} {t("items")}</span>
-            <button className="button" disabled={page + 1 >= pageCount} onClick={() => setPage((current) => current + 1)}>{t("nextPage")}</button>
-          </div>
           {list.isError && <div className="error-box">{list.error.message}</div>}
           <Panel title={t("requestHistory")} aside={<span>{list.data?.items.length ?? 0}</span>}>
             <div className="table-wrap">
@@ -76,12 +90,15 @@ export function RequestsPage() {
                 <thead><tr><th>{t("time")}</th><th>ID</th><th>{t("securityMode")}</th><th>{t("stageLabel")}</th><th>{t("risk")}</th><th>{t("scoreLabel")}</th><th>{t("action")}</th><th>{t("statusLabel")}</th></tr></thead>
                 <tbody>
                   {list.data?.items.map((item) => (
-                    <tr key={item.request_id} onClick={() => setSelected(item.request_id)} style={{ cursor: "pointer" }}>
+                    <tr key={item.request_id} className="selectable-row" onClick={() => select(item.request_id)}>
                       <td>{shortTime(item.created_at)}</td>
-                      <td className="mono">{item.request_id.slice(0, 12)}</td>
-                      <td>{item.mode}</td>
-                      <td>{item.stage ?? "—"}</td>
-                      <td className="truncate" style={{ maxWidth: 170 }}>{item.category ?? "—"}</td>
+                      <td><button className="record-button" onClick={(event) => {event.stopPropagation(); select(item.request_id);}}
+                        aria-label={w(`查看请求 ${item.request_id} 的详情`, `View request ${item.request_id}`)}>
+                        <FileText size={14} /><span className="mono">{item.request_id.slice(0, 12)}</span>
+                      </button></td>
+                      <td>{value(item.mode)}</td>
+                      <td>{value(item.stage)}</td>
+                      <td className="truncate" style={{ maxWidth: 170 }}>{item.category ? category(item.category) : "—"}</td>
                       <td className="mono">{formatScore(item.score)}</td>
                       <td>{value(item.action ?? "allowed")}</td>
                       <td><span className="inline"><StatusDot status={item.status} /> {value(item.status)}</span></td>
@@ -94,8 +111,15 @@ export function RequestsPage() {
           </Panel>
         </div>
 
-        <div className="stack">
-          <Panel title={t("requestDetail")} aside={current?.request_id ? <span className="mono">{current.request_id.slice(0, 12)}</span> : null}>
+        <dialog ref={dialog} className="request-dialog" aria-labelledby="request-dialog-title"
+          onCancel={(event) => {event.preventDefault(); select(null);}}
+          onClick={(event) => {if (event.target === event.currentTarget) select(null);}}>
+          <div className="request-dialog-body">
+            <header className="request-dialog-head">
+              <h2 id="request-dialog-title">{t("requestDetail")}</h2>
+              <button className="icon-button" autoFocus onClick={() => select(null)}
+                aria-label={w("关闭详情", "Close request details")}><X size={18}/></button>
+            </header>
             {current ? (
               <div className="stack">
                 <div className="risk-card">
@@ -107,7 +131,8 @@ export function RequestsPage() {
                   <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("protocol")}</span><span>{current.protocol}</span></div>
                   <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{w("模型","Model")}</span><span>{current.model}</span></div>
                   <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("backend")}</span><span>{current.backend_id}</span></div>
-                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("policy")}</span><span>{current.policy_id}</span></div>
+                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("policy")}</span><span>{current.policy_id === "playground-unprotected" ? w("无保护", "No protection") : current.policy_id}</span></div>
+                  <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("requestId")}</span><span className="mono">{current.request_id}</span></div>
                   <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("promptHash")}</span><span className="mono">{current.prompt_hash.slice(0, 12)}</span></div>
                   <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("tokensSent")}</span><span className="mono">{current.sent_tokens} / {current.output_tokens}</span></div>
                   <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("ttftTpot")}</span><span className="mono">{formatMs(current.ttft_ms)} / {formatMs(current.tpot_ms)}</span></div>
@@ -129,10 +154,13 @@ export function RequestsPage() {
                 </div>
                 <div className="hint">{t("rawTextPolicy")}</div>
               </div>
-            ) : <EmptyState>{t("selectRequest")}</EmptyState>}
-          </Panel>
-        </div>
+            ) : <EmptyState>{detail.isError
+              ? w("无法读取这条请求记录。它可能已过期。", "This request could not be loaded. It may have expired.")
+              : w("正在读取请求详情…", "Loading request details…")}</EmptyState>}
+          </div>
+        </dialog>
       </div>
+      <Pagination page={page} total={total} size={pageSize} pending={list.isFetching} onChange={setPage} />
     </div>
   );
 }

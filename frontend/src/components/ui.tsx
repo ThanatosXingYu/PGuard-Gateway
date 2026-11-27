@@ -1,5 +1,8 @@
 import clsx from "clsx";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
+import { useI18n } from "../i18n";
+import { useWords } from "../words";
 
 export function Panel({
   children,
@@ -52,4 +55,23 @@ export function formatScore(value?: number | null) {
 export function shortTime(value?: string | null) {
   if (!value) return "—";
   return new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+export function Pagination({
+  page, total, size, pending, onChange,
+}: {page: number; total: number; size: number; pending: boolean; onChange: (page: number) => void}) {
+  const { t } = useI18n();
+  const { w } = useWords();
+  const pages = Math.max(1, Math.ceil(total / size));
+  return (
+    <nav className="pagination listing-footer" aria-label={w("列表分页", "List pagination")}>
+      <button className="button" disabled={pending || page === 0} onClick={() => onChange(page - 1)}>
+        <ChevronLeft size={15} />{t("previousPage")}
+      </button>
+      <span aria-live="polite">{w(`第 ${page + 1} / ${pages} 页 · 共 ${total} 条`, `Page ${page + 1} of ${pages} · ${total} items`)}</span>
+      <button className="button" disabled={pending || page + 1 >= pages} onClick={() => onChange(page + 1)}>
+        {t("nextPage")}<ChevronRight size={15} />
+      </button>
+    </nav>
+  );
 }

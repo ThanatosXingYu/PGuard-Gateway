@@ -1,13 +1,20 @@
-import { useQuery } from "@tanstack/react-query";
-import { Clipboard, Play, RotateCcw } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Clipboard, Play, RotateCcw, Shuffle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useWords } from "../words";
 
-import { api, streamChat, streamResponses } from "../api/client";
+import { api, streamChat, streamResponses, type PlaygroundSample } from "../api/client";
 import type { PlaygroundResult, RiskEvent } from "../api/types";
 import { Panel, StatusDot, formatScore } from "../components/ui";
 import { useI18n } from "../i18n";
+
+const protectionPolicies = {
+  off: "playground-unprotected",
+  basic: "default",
+  strict: "strict-demo",
+} as const;
+type Protection = keyof typeof protectionPolicies;
 
 export function PlaygroundPage() {
   const { t, value } = useI18n();
@@ -19,18 +26,42 @@ export function PlaygroundPage() {
   const [protocolChoice,setProtocol] = useState<"chat" | "responses" | null>(null);
   const protocol = protocolChoice ?? prefs.data?.protocol ?? "chat";
   const [backendId, setBackendId] = useState("");
-  const [policyChoice,setPolicyId] = useState("");
-  const policyId=policyChoice || policies.data?.active_id || "";
-  const [prompt, setPrompt] = useState(()=>w("请用一句话介绍你自己。","Please introduce yourself in one sentence."));
+  const [protection, setProtection] = useState<Protection>("basic");
+  const policyId = protectionPolicies[protection];
+  const sampleQuery = useQuery({
+    queryKey: ["playground-sample"],
+    queryFn: () => api.playgroundSample(),
+    retry: false,
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+  const [draft, setDraft] = useState<string | null>(null);
+  const [chosenSample, setChosenSample] = useState<PlaygroundSample>();
+  const sample = chosenSample ?? (!sampleQuery.isFetching ? sampleQuery.data : undefined);
+  const prompt = draft ?? sample?.text ?? "";
+  const shuffle = useMutation({
+    mutationFn: () => api.playgroundSample(sample?.id),
+    onSuccess: (next) => {
+      setChosenSample(next);
+      setDraft(null);
+    },
+  });
   const [debugChoice,setDebugEvents] = useState<boolean|null>(null);
   const debugEvents=debugChoice ?? prefs.data?.debug_events ?? true;
   const [streaming, setStreaming] = useState(true);
   const [output, setOutput] = useState("");
   const [risks, setRisks] = useState<RiskEvent[]>([]);
   const [result, setResult] = useState<PlaygroundResult | null>(null);
+  const [lastRun, setLastRun] = useState<{protection: Protection; protocol: typeof protocol}>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const selectedBackend = backends.data?.backends.find((backend) => backend.backend_id === backendId);
+  const available = protection === "off" || policies.data?.policies.some(p => p.id === policyId && p.enabled);
+  const levels: Record<Protection, string> = {
+    off: w("无保护", "No protection"),
+    basic: w("基础保护", "Basic"),
+    strict: w("严格保护", "Strict"),
+  };
 
   useEffect(() => {
     if (backends.data) {
@@ -45,6 +76,7 @@ export function PlaygroundPage() {
     setOutput("");
     setRisks([]);
     setResult(null);
+    setLastRun({protection, protocol});
     const base = {
       model: selectedBackend?.model || backendId,
       pguard: { backend: backendId, policy: policyId, debug_events: debugEvents },
@@ -75,8 +107,8 @@ export function PlaygroundPage() {
           }]);
         }
       }
-    } catch (caught) {
-      setError(w("回答未完成。请到「模型管理」检查连接后重试。","The reply did not finish. Check the connection in Model connections and try again."));
+    } catch {
+      setError(w("回答未完成。请到「LLM 管理」检查连接后重试。","The reply did not finish. Check the connection in LLM management and try again."));
     } finally {
       setBusy(false);
     }
@@ -92,6 +124,15 @@ export function PlaygroundPage() {
   const riskLevel = latest?.action === "terminate" ? "danger" : latest?.action && !["pass","allowed"].includes(latest.action) ? "warn" : "ok";
   const requestId = result?.pguard.request_id ?? result?.id ?? "";
   const width = Math.min(100, (latest?.score ?? 0) * 100);
+  const outcome = summary?.action === "terminate"
+    ? summary.stage === "prefill"
+      ? w("网关在输入阶段拦截，未发送模型回答。", "The gateway blocked the prompt before any model reply was sent.")
+      : w("网关在生成阶段中断。已发送的片段仍然可见。", "The gateway interrupted generation. Previously sent text remains visible.")
+    : summary?.action === "replace"
+      ? w("网关停止继续生成，并发送了规则中的提示。", "The gateway stopped generation and sent the policy message.")
+      : summary?.action === "review" || summary?.action === "escalate"
+        ? w("网关记录了待复核请求，回答继续发送。", "The gateway marked the request for review and let the reply continue.")
+        : summary ? w("网关放行。", "The gateway allowed the reply.") : null;
 
   return (
     <div className="page">
@@ -102,8 +143,8 @@ export function PlaygroundPage() {
           <p className="page-subtitle">{t("playgroundSubtitle")}</p>
         </div>
         <div className="segmented">
-          <button className={protocol === "chat" ? "active" : ""} onClick={() => setProtocol("chat")}>Chat</button>
-          <button className={protocol === "responses" ? "active" : ""} onClick={() => setProtocol("responses")}>{t("responses")}</button>
+          <button disabled={busy} className={protocol === "chat" ? "active" : ""} onClick={() => setProtocol("chat")}>Chat</button>
+          <button disabled={busy} className={protocol === "responses" ? "active" : ""} onClick={() => setProtocol("responses")}>{t("responses")}</button>
         </div>
       </header>
 
@@ -113,26 +154,46 @@ export function PlaygroundPage() {
             <div className="stack">
               <div className="toolbar">
                 <div className="field">
-                  <label htmlFor="work-model">{w("使用模型","Model")} · <Link to="/backends?add=local">{w("添加模型","Add a model")}</Link></label>
-                  <select id="work-model" value={backendId} onChange={(event) => setBackendId(event.target.value)}>
+                  <label htmlFor="work-model">{w("使用模型","Model")} · <Link to="/backends?add">{w("添加模型","Add a model")}</Link></label>
+                  <select id="work-model" disabled={busy} value={backendId} onChange={(event) => setBackendId(event.target.value)}>
                     {backends.data?.backends.map((backend) => <option key={backend.backend_id} value={backend.backend_id}>{name(backend.label)}</option>)}
                   </select>
                 </div>
-                <div className="field">
-                  <label>{t("policy")}</label>
-                  <select value={policyId} onChange={(event) => setPolicyId(event.target.value)}>
-                    {policies.data?.policies.map((policy) => <option key={policy.id} value={policy.id}>{name(policy.name)}</option>)}
-                  </select>
-                </div>
               </div>
+              <fieldset className="protection-control">
+                <legend>{w("保护级别", "Protection level")}</legend>
+                <div className="segmented">
+                  {(Object.keys(levels) as Protection[]).map(level =>
+                    <button key={level} type="button" className={protection === level ? "active" : ""}
+                      aria-pressed={protection === level} disabled={busy} onClick={() => setProtection(level)}>
+                      {levels[level]}
+                    </button>
+                  )}
+                </div>
+                <Link className="back-link" to="/guide#protection-levels">{w("三档有什么区别？", "Compare protection levels")}</Link>
+              </fieldset>
+              {protection !== "off" && selectedBackend?.mode === "proxy" && (
+                <p className="hint">{w("当前模型未提供风险评分，网关无法用规则判断这条回答。", "This model provides no risk scores for gateway rules.")}</p>
+              )}
+              {protection !== "off" && !available && !policies.isLoading && (
+                <p role="alert" className="error-box">{w("该保护方案不可用。", "This preset is unavailable.")} <Link to="/policies">{w("查看保护策略", "View policies")}</Link></p>
+              )}
               <div className="composer">
-                <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} aria-label="Prompt" />
+                <div className="sample-toolbar">
+                  <span className="hint" aria-live="polite">{draft === null && sample ? `JADE-Easy · #${sample.id}` :
+                    sampleQuery.isFetching && !sample ? w("正在抽取样本…", "Drawing a sample…") : w("自定义提示词", "Custom prompt")}</span>
+                  <button className="button" disabled={busy || shuffle.isPending} onClick={() => shuffle.mutate()}><Shuffle size={14}/>{w("换一条测试样本", "Draw another sample")}</button>
+                </div>
+                {(shuffle.isError || (sampleQuery.isError && !sample)) && (
+                  <p className="hint" role="status">{w("暂无可用测试样本，可以手动输入提示词。", "No test sample is available. Enter a prompt to continue.")}</p>
+                )}
+                <textarea value={prompt} disabled={busy || shuffle.isPending} onChange={(event) => setDraft(event.target.value)} aria-label={w("提示词", "Prompt")} />
                 <div className="inline" style={{ flexWrap: "wrap" }}>
                   <label className="switch"><input type="checkbox" checked={streaming} onChange={(event) => setStreaming(event.target.checked)} /> {t("streaming")}</label>
                   <label className="switch"><input type="checkbox" checked={debugEvents} onChange={(event) => setDebugEvents(event.target.checked)} /> {t("debugEvents")}</label>
                   <div className="right inline">
-                    <button className="button" onClick={() => { setPrompt(""); setOutput(""); setRisks([]); setResult(null); }}><RotateCcw size={14} /> {t("reset")}</button>
-                    <button className="button primary" onClick={run} disabled={busy || !selectedBackend || !policyId || !prompt.trim()}><Play size={14} /> {busy ? w("正在等待回答…","Waiting for reply…") : t("run")}</button>
+                    <button className="button" disabled={busy} onClick={() => { setDraft(""); setOutput(""); setRisks([]); setResult(null); setError(null); setLastRun(undefined); }}><RotateCcw size={14} /> {t("reset")}</button>
+                    <button className="button primary" onClick={run} disabled={busy || shuffle.isPending || !selectedBackend || !available || !prompt.trim()}><Play size={14} /> {busy ? w("正在等待回答…","Waiting for reply…") : t("run")}</button>
                   </div>
                 </div>
               </div>
@@ -140,7 +201,9 @@ export function PlaygroundPage() {
           </Panel>
           {error && <div className="error-box">{error}</div>}
           <Panel title={t("output")} aside={requestId ? <button className="icon-button" title={t("copyRequestId")} onClick={() => copy(requestId)}><Clipboard size={14} /></button> : null}>
-            <div className="message-box" data-empty={w("回答将在这里显示","The reply will appear here")}>{output || result?.pguard.message}</div>
+            {outcome && <p className={`reply-outcome ${summary?.status === "blocked" ? "blocked" : ""}`} role="status">{outcome}</p>}
+            {(output || !outcome) && <div className="message-box" data-empty={w("回答将在这里显示","The reply will appear here")}>{output}</div>}
+            {summary?.action === "terminate" && summary.message && <p className="hint">{w("规则提示", "Policy message")} · {summary.message}</p>}
             {requestId && <Link className="back-link" to={"/requests?id="+encodeURIComponent(requestId)}>{w("查看本次请求记录","View this request in audit")}</Link>}
           </Panel>
         </div>
@@ -149,11 +212,11 @@ export function PlaygroundPage() {
           <Panel title={t("riskStatus")}>
             <div className={"risk-card " + riskLevel}>
               <div className="risk-title">
-                <span className="inline"><StatusDot status={riskLevel === "danger" ? "blocked" : riskLevel === "warn" ? "review" : "completed"} /> {latest?.action ? value(latest.action) : t("noHit")}</span>
+                <span className="inline"><StatusDot status={riskLevel === "danger" ? "blocked" : riskLevel === "warn" ? "review" : "completed"} /> {lastRun?.protection === "off" ? levels.off : latest?.action ? value(latest.action) : t("noHit")}</span>
                 <span className="risk-score">{formatScore(latest?.score)}</span>
               </div>
               <div className="risk-category">{latest?.category ? category(latest.category) : t("awaitingSignal")}</div>
-              <div className="risk-strip" style={{ marginTop: 12 }}><span style={{ width: width + "%" }} /></div>
+              <div className={"risk-strip " + riskLevel} style={{ marginTop: 12 }}><span style={{ width: width + "%" }} /></div>
               <div className="risk-meta">
                 <span>{value(latest?.stage)}</span>
                 <span>{t("token")} {latest?.token_index ?? "—"}</span>
@@ -163,9 +226,11 @@ export function PlaygroundPage() {
           </Panel>
           <Panel title={t("requestDetail")}>
             <div className="stack">
-              <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("protocol")}</span><span>{protocol === "chat" ? t("chatCompletions") : t("responses")}</span></div>
+              <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("protocol")}</span><span>{(lastRun?.protocol ?? protocol) === "chat" ? t("chatCompletions") : t("responses")}</span></div>
+              <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{w("本次保护级别", "Run protection level")}</span><span>{lastRun ? levels[lastRun.protection] : "—"}</span></div>
               <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("requestId")}</span><span className="mono truncate" style={{ maxWidth: 180 }}>{requestId || "—"}</span></div>
               <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("firstHit")}</span><span className="mono">{firstHit ?? "—"}</span></div>
+              <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{w("已发送片段", "Released text chunks")}</span><span className="mono">{summary?.sent_tokens ?? "—"}</span></div>
               <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("action")}</span><span>{value(latest?.action ?? result?.pguard.action)}</span></div>
             </div>
           </Panel>

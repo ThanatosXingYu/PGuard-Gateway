@@ -2,7 +2,6 @@ import {
   Activity,
   Beaker,
   BookOpen,
-  Cloud,
   Cpu,
   Gauge,
   History,
@@ -43,8 +42,7 @@ export function Shell() {
     {
       label: w("接入与保护", "Connections & protection"),
       items: [
-        { to: "/backends", label: w("模型管理", "Model connections"), icon: Cpu },
-        { to: "/providers", label: t("providers"), icon: Cloud },
+        { to: "/backends", label: w("LLM 管理", "LLM management"), icon: Cpu },
         { to: "/policies", label: w("保护策略", "Protection policies"), icon: ShieldCheck },
         { to: "/evaluations", label: t("evaluations"), icon: Beaker },
       ],

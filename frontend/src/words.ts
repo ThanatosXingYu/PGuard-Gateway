@@ -3,7 +3,7 @@ import { useI18n } from "./i18n";
 const names: Record<string, string> = {
   "Deterministic PGuard demo": "内置演示模型",
   "Default safety policy": "基础保护",
-  "Strict demonstration policy": "严格演示",
+  "Strict demonstration policy": "严格保护",
   "Local Qwen service": "本地通义服务",
   "Remote OpenAI-compatible provider": "云端模型服务",
   "Pornographic Contraband": "色情违禁品",

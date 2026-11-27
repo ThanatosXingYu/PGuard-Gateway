@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { api } from "../api/client";
 import type { EvaluationTask } from "../api/types";
-import { EmptyState, Panel, StatusDot, formatScore } from "../components/ui";
+import { EmptyState, Pagination, Panel, StatusDot, formatScore } from "../components/ui";
 import { useI18n } from "../i18n";
 
 export function EvaluationPage() {
@@ -46,10 +46,9 @@ export function EvaluationPage() {
   });
   const selectedTask: EvaluationTask | undefined = detail.data;
   const total = history.data?.total ?? 0;
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   return (
-    <div className="page">
+    <div className="page listing-page">
       <header className="page-head">
         <div>
           <span className="eyebrow">{t("governance")}</span>
@@ -83,11 +82,6 @@ export function EvaluationPage() {
             </div>
             <p className="page-footnote" style={{ marginTop: 12 }}>{t("queryOnlyNote")}</p>
           </Panel>
-          <div className="pagination">
-            <button className="button" disabled={page === 0} onClick={() => setPage((current) => current - 1)}>{t("previousPage")}</button>
-            <span>{t("page")} {page + 1} {t("pageOf")} {pageCount} · {total} {t("items")}</span>
-            <button className="button" disabled={page + 1 >= pageCount} onClick={() => setPage((current) => current + 1)}>{t("nextPage")}</button>
-          </div>
 
           <Panel title={t("evaluationRuns")} aside={<span>{history.data?.items.length ?? 0}</span>}>
             <div className="table-wrap">
@@ -151,6 +145,7 @@ export function EvaluationPage() {
           </Panel>
         </div>
       </div>
+      <Pagination page={page} total={total} size={pageSize} pending={history.isPending} onChange={setPage} />
     </div>
   );
 }

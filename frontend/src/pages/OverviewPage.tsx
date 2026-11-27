@@ -25,7 +25,7 @@ export function OverviewPage() {
           <p className="page-subtitle">{t("overviewSubtitle")}</p>
         </div>
         <div className="action-line">
-          <Link className="button primary" to="/backends?add=local"><Plus size={16}/>{w("添加模型","Add a model")}</Link>
+          <Link className="button primary" to="/backends?add"><Plus size={16}/>{w("添加模型","Add a model")}</Link>
           <Link className="button" to="/guide"><BookOpen size={16}/>{t("tutorial")}</Link>
           <button className="icon-button" title={t("refresh")} aria-label={t("refresh")} onClick={() => query.refetch()} disabled={query.isFetching}><RefreshCw size={15}/></button>
         </div>

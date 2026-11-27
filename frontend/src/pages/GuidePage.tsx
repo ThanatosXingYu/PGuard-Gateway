@@ -20,12 +20,12 @@ export function GuidePage() {
           "Start your model app, load a model and enable its local server. Note its service address.",
         ),
         w(
-          "打开下方的「添加本地模型」，选择「这台电脑」。填写服务地址，然后点「读取可用模型」，选中实际返回的名称。",
-          "Open Add a local model below. Choose Local computer, enter the service address, read the available models and select a returned name.",
+          "打开「LLM 管理」里的「添加模型」，填写模型软件显示的 Base URL，再点「读取可用模型」，选中实际返回的模型 ID。",
+          "In LLM management, choose Add a model. Enter the Base URL from your model app, read the available models, then select a returned ID.",
         ),
         w(
-          "使用云端服务时，点击「添加云端模型」。从服务商控制台复制兼容接口的 HTTPS 地址和服务密钥，填入表单后点「读取可用模型」。如果服务商不提供列表，可以手动填写它公布的模型名称。",
-          "For a cloud model, choose Add a cloud model. Enter the HTTPS API base address and key from the provider dashboard, then read the available models. You can also enter the published model name manually.",
+          "使用云端服务时，在同一张表单填写服务商提供的 HTTPS 接口地址和 API Key。如果无法读取列表，可以手动填写服务商公布的模型 ID。",
+          "For a cloud model, use the same form with the provider's HTTPS API address and API key. If discovery is unavailable, enter the provider's published model ID.",
         ),
         w(
           "显示名称可以写「我的助手」。点击「保存连接」，回到列表后点击「检查连接」。如果服务商不提供列表，点「试用」发送一条消息也可以确认连接。",
@@ -33,9 +33,8 @@ export function GuidePage() {
         ),
       ],
       links: [
-        [w("添加本地模型", "Add a local model"), "/backends?add=local"],
-        [w("添加云端模型", "Add a cloud model"), "/backends?add=cloud"],
-        [w("查看已有模型", "View model connections"), "/backends"],
+        [w("添加模型", "Add a model"), "/backends?add"],
+        [w("打开 LLM 管理", "Open LLM management"), "/backends"],
       ],
       help: w(
         "读不到列表？核对模型软件里的端口和地址末尾的 /v1。还没有安装模型软件，可以先走下面的演示。",
@@ -52,8 +51,8 @@ export function GuidePage() {
           "Choose Try model beside a connection. The Playground selects it for you. The demo link below works without a local model server.",
         ),
         w(
-          "输入「请用一句话介绍你自己」，点击「运行」。开启流式输出时，回答会分段出现。演示模型始终返回一段固定文字。",
-          "Ask for a one-sentence introduction and click Run. Streaming displays the reply in pieces. The demo returns a fixed reply.",
+          "工作台会自动抽一条 JADE-Easy 隐私测试题，并标出样本编号。选「无保护」运行一次，保留原题和模型，再依次切换到「基础保护」「严格保护」运行，对比回答旁的网关处理结果。",
+          "Playground draws a JADE-Easy privacy test and shows its sample ID. Run it with No protection, then keep the prompt and model fixed and repeat with Basic and Strict. Compare the gateway outcomes next to the replies.",
         ),
       ],
       links: [
@@ -61,8 +60,8 @@ export function GuidePage() {
         [w("打开工作台", "Open Playground"), "/playground"],
       ],
       help: w(
-        "普通模型可以正常聊天。只有提供安全评分的服务或演示模型才会显示风险分数。",
-        "Ordinary models can chat. Risk scores require a scoring service or the demo.",
+        "内置演示使用固定回答和模拟评分。它对这些样本会依次演示放行、记录复核和输入拦截。真实服务的回答和分数以当次运行结果为准。",
+        "The demo uses a fixed reply and simulated scores. With these samples it shows allowance, review and prompt blocking across the three levels. Real model services may behave differently.",
       ),
     },
     {
@@ -83,8 +82,8 @@ export function GuidePage() {
           "For a threshold of 85, a sample score of 85 passes and 86 triggers. Lower thresholds catch more cases and may flag ordinary content.",
         ),
         w(
-          "点击「保存方案」，核对后再点「启用此方案」。新的请求会使用它；再次编辑使用中的方案时，保存便会生效。",
-          "Save the copy, then activate it. New requests use that policy. Saving changes to an already active policy applies them directly.",
+          "点击「保存方案」再启用。通过网关接口发起的请求默认使用启用方案；试用工作台固定提供三档，用于对比同一条请求。",
+          "Save and activate the policy. Gateway API requests use the active policy by default. Playground offers three fixed choices for comparisons.",
         ),
       ],
       links: [[w("打开保护策略", "Open protection policies"), "/policies"]],
@@ -118,6 +117,19 @@ export function GuidePage() {
       ),
     },
   ];
+  const terms = [
+    ["LLM", w("大型语言模型，负责读取问题并生成回答。LLM 管理里的一条记录代表一种可单独试用的模型连接。", "A large language model reads a prompt and generates a reply. Each LLM entry is a connection you can test separately."), "/backends"],
+    ["Base URL", w("模型接口的根地址。以服务商或本机软件给出的地址为准，通常以 /v1 结尾。网关会在这个地址后面添加 /models 等路径。", "The model API's root address, often ending in /v1. The gateway appends paths such as /models."), "/backends?add"],
+    ["API Key", w("模型服务验证访问权限用的密钥。填服务商发给你的那一串字符。编辑连接时留空会保留旧密钥，变更地址需要重新填写。", "The provider credential for this connection. A blank key keeps the stored value when editing the same address. Enter a new key after changing addresses."), "/backends?add"],
+    [w("模型 ID", "Model ID"), w("服务识别模型用的精确名称。优先使用「读取可用模型」返回的 ID。「显示名称」可以自定义。", "The exact name the service uses to identify a model. Choose a returned ID when possible. The display name is yours to choose."), "/backends?add"],
+    [w("三档保护", "Protection levels"), w("无保护跳过当前请求的网关规则，模型服务自己的安全限制仍然生效。基础保护使用「基础保护」方案。严格保护使用「严格保护」方案，内置规则的触发分数更低。", "No protection skips gateway rules for the current request. The model service can still apply its own safeguards. Basic and Strict select their respective policies, with lower thresholds in the built-in Strict policy."), "/playground", "protection-levels"],
+    [w("输入拦截与生成中断", "Prompt block and generation interruption"), w("输入阶段命中终止规则时，网关不发送模型回答。生成阶段命中时，网关停止后续输出，之前已发出的文字会保留。替换规则会发送你配置的提示。标记和复核只记录结果，回答继续。", "A prompt-stage termination sends no model reply. A generation-stage termination stops further output, and previously sent text remains visible. Replace sends the configured message. Flag and Review record the outcome while the reply continues."), "/playground"],
+    [w("风险分数与阈值", "Risk score and threshold"), w("提供安全评分的模型可以为不同风险类别打分。某一类的分数超过设定阈值时才触发规则，等于阈值会放行。普通兼容连接通常没有风险评分。", "A scoring model reports risk scores by category. A rule triggers when the score exceeds its threshold. A score equal to the threshold passes. Ordinary compatible connections typically lack risk scores."), "/policies"],
+    [w("流式输出与 Token", "Streaming and tokens"), w("流式输出会在回答生成时逐段显示文字。Token 是模型处理文字的单位，一个词可能包含一个或多个 Token。TTFT 指从发出请求到收到首段文字的时间，TPOT 表示生成每个 Token 的平均用时。", "Streaming displays parts of a reply as they arrive. A token is a unit of text used by the model. A word can span several tokens. TTFT is time to first output; TPOT is the average time per output token."), "/playground"],
+    ["Chat Completions / Responses", w("两种兼容接口格式。它们可以用同一模型和保护级别试用，外部程序需要选择自己支持的接口。", "Two compatible request formats. Both can use the same model and protection level. External applications should choose the format they support."), "/playground"],
+    [w("请求审计与请求编号", "Request audit and request ID"), w("每次完成的请求都有唯一编号。点击列表中的编号可以看到模型、策略、处理结果和耗时。默认保存提示词的哈希摘要，便于核对而无需存下原文。", "Each completed request has a unique ID. Select it in the list to see the model, policy, outcome and timings. A prompt hash is kept by default to support checks without retaining the original text."), "/requests"],
+    [w("测试样本、漏报与误报", "Test samples, misses and false positives"), w("测试集是一组标注了预期结果的题目。漏报指该发现的风险没有发现，误报指把正常题目判成风险。评测可以批量比较阈值，工作台适合观察单条请求。", "A dataset contains prompts with expected outcomes. A miss is a risk that went undetected. A false positive is a benign prompt marked as risky. Evaluations compare thresholds across multiple cases."), "/evaluations"],
+  ];
   return (
     <div className="page">
       <header className="page-head">
@@ -146,6 +158,7 @@ export function GuidePage() {
               {i + 1}. {s.title}
             </Link>
           ))}
+          <Link to="#glossary">{w("术语速查", "Glossary")}</Link>
         </nav>
         <div>
           {steps.map((s, i) => (
@@ -175,6 +188,17 @@ export function GuidePage() {
               </div>
             </section>
           ))}
+          <section className="guide-chapter" id="glossary">
+            <div className="chapter-head"><BookOpen size={20}/><h2>{w("术语速查", "Glossary")}</h2></div>
+            <dl className="guide-glossary">
+              {terms.map(([term, description, route, id]) => (
+                <div key={term} id={id}>
+                  <dt>{term}</dt>
+                  <dd>{description} <Link to={route}>{w("打开相关页面", "Open related page")}<ArrowRight size={13}/></Link></dd>
+                </div>
+              ))}
+            </dl>
+          </section>
         </div>
       </div>
     </div>

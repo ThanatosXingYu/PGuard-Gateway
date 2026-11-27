@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  Cloud,
   Cpu,
   FlaskConical,
   Loader2,
@@ -14,7 +13,7 @@ import {
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, ApiError, type ModelForm } from "../api/client";
+import { api, ApiError } from "../api/client";
 import type { BackendHealth } from "../api/types";
 import { useWords } from "../words";
 
@@ -44,24 +43,20 @@ function problem(code: string | undefined, w: ReturnType<typeof useWords>["w"]) 
 
 function ModelEditor({
   initial,
-  cloud,
   onSaved,
 }: {
   initial?: BackendHealth;
-  cloud: boolean;
   onSaved: (id: string) => void;
 }) {
   const { w } = useWords();
-  const [kind, setKind] = useState<ModelForm["kind"]>(
-    initial?.type === "remote_openai_compatible" || cloud ? "cloud" : "local",
-  );
   const [label, setLabel] = useState(initial?.label || "");
-  const [address, setAddress] = useState(initial?.base_url ?? (cloud ? "" : "http://127.0.0.1:11434/v1"));
+  const [address, setAddress] = useState(initial?.base_url ?? "");
   const [model, setModel] = useState(initial?.model || "");
   const [key, setKey] = useState("");
+  const [clearKey, setClearKey] = useState(false);
   const [makeDefault, setDefault] = useState(false);
   const discovery = useMutation({
-    mutationFn: () => api.discover({ kind, base_url: address.trim(), api_key: key || undefined }),
+    mutationFn: () => api.discover({ base_url: address.trim(), api_key: key || undefined }),
     onSuccess: ({ models }) => {
       if (models.length === 1) setModel(models[0]);
     },
@@ -69,11 +64,10 @@ function ModelEditor({
   const save = useMutation({
     mutationFn: () =>
       api.saveModel(initial?.backend_id, {
-        kind,
-        label: label.trim() || model.trim(),
+        label: label.trim() || model.trim().slice(0, 80),
         base_url: address.trim(),
         model: model.trim(),
-        api_key: key || undefined,
+        api_key: clearKey ? "" : key || undefined,
         make_default: makeDefault,
       }),
     onSuccess: ({ id }) => onSaved(id),
@@ -86,7 +80,7 @@ function ModelEditor({
     <div className="page narrow">
       <Link className="back-link" to="/backends">
         <ArrowLeft size={15} />
-        {w("模型管理", "Model connections")}
+        {w("LLM 管理", "LLM management")}
       </Link>
       <header>
         <h1>{initial ? w("编辑模型连接", "Edit connection") : w("添加模型", "Add a model")}</h1>
@@ -99,57 +93,32 @@ function ModelEditor({
       </header>
       <form className="surface form-flow" onSubmit={submit}>
         <fieldset disabled={save.isPending || discovery.isPending}>
-          <legend>{w("模型在哪里运行？", "Where does the model run?")}</legend>
-          <div className="choice-bar">
-            {(["local", "cloud"] as const).map((k) => (
-              <button
-                type="button"
-                key={k}
-                aria-pressed={kind === k}
-                onClick={() => {
-                  if (k !== kind) {
-                    setKind(k);
-                    setAddress(k === "local" ? "http://127.0.0.1:11434/v1" : "");
-                    setKey("");
-                    setModel("");
-                    discovery.reset();
-                  }
-                }}
-              >
-                {k === "local" ? <Cpu /> : <Cloud />}
-                {k === "local" ? w("这台电脑", "Local computer") : w("云端服务", "Cloud service")}
-              </button>
-            ))}
-          </div>
+          <legend>{w("连接信息", "Connection details")}</legend>
           <label>
-            {w("服务地址", "Service address")}
+            {w("服务地址（Base URL）", "Service address (Base URL)")}
             <input
               required
               type="url"
               value={address}
               onChange={(e) => {
                 setAddress(e.target.value);
+                setKey("");
+                setClearKey(false);
                 discovery.reset();
               }}
-              placeholder={kind === "cloud" ? "https://…/v1" : "http://127.0.0.1:11434/v1"}
+              placeholder="https://api.example.com/v1"
             />
           </label>
           <small>
-            {kind === "local"
-              ? w(
-                  "使用模型软件显示的地址。Ollama 通常使用 11434 端口，LM Studio 通常使用 1234 端口。",
-                  "Use the address shown by your model app. Ollama typically uses port 11434 and LM Studio uses 1234.",
-                )
-              : w(
-                  "在服务商控制台找到兼容接口地址，使用 https:// 开头的地址。",
-                  "Use the HTTPS API base address from your provider dashboard.",
-                )}
+            {w("使用服务商提供的 HTTPS 接口根地址，或本机软件显示的地址，例如 http://127.0.0.1:11434/v1。",
+                "Use your provider’s HTTPS API base URL or the address shown in your local model app, such as http://127.0.0.1:11434/v1.")}
           </small>
           <label>
-            {w("服务密钥（按需填写）", "Service key (if required)")}
+            {w("服务密钥（API Key，按需填写）", "Service key (API Key, if required)")}
             <input
               type="password"
               autoComplete="new-password"
+              disabled={clearKey}
               value={key}
               onChange={(e) => {
                 setKey(e.target.value);
@@ -162,10 +131,21 @@ function ModelEditor({
               }
             />
           </label>
+          {initial?.has_key && address === initial.base_url && (
+            <label className="inline-check">
+              <input type="checkbox" checked={clearKey} onChange={(e) => {
+                setClearKey(e.target.checked);
+                setKey("");
+                discovery.reset();
+              }}/>
+              {w("清除已保存的密钥", "Remove saved key")}
+            </label>
+          )}
           <label>
-            {w("模型名称", "Model name")}
+            {w("模型 ID", "Model ID")}
             <input
               required
+              maxLength={200}
               value={model}
               onChange={(e) => setModel(e.target.value)}
               placeholder={w("填写服务中显示的完整名称", "Exact name from the service")}
@@ -208,6 +188,7 @@ function ModelEditor({
             {w("显示名称（选填）", "Display name (optional)")}
             <input
               value={label}
+              maxLength={80}
               onChange={(e) => setLabel(e.target.value)}
               placeholder={w("例如：我的本地助手", "For example: My local assistant")}
             />
@@ -258,7 +239,6 @@ export function BackendsPage() {
       <ModelEditor
         key={edited?.backend_id || params.get("add")}
         initial={edited}
-        cloud={params.get("add") === "cloud"}
         onSaved={(id) => {
           client.invalidateQueries({ queryKey: ["backends"] });
           client.invalidateQueries({ queryKey: ["preferences"] });
@@ -274,7 +254,7 @@ export function BackendsPage() {
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>{w("模型管理", "Model connections")}</h1>
+          <h1>{w("LLM 管理", "LLM management")}</h1>
           <p className="page-subtitle">
             {w(
               "把本机或云端的模型接入网关，然后到工作台试发一条消息。",
@@ -282,7 +262,7 @@ export function BackendsPage() {
             )}
           </p>
         </div>
-        <Link className="button primary" to="/backends?add=local">
+        <Link className="button primary" to="/backends?add">
           <Plus size={16} />
           {w("添加模型", "Add a model")}
         </Link>
@@ -297,7 +277,7 @@ export function BackendsPage() {
         {rows.map((row) => {
           const id = row.backend_id,
             demo = row.mode === "mock_native",
-            Icon = demo ? FlaskConical : row.type === "remote_openai_compatible" ? Cloud : Cpu;
+            Icon = demo ? FlaskConical : Cpu;
           const checking = check.isPending && check.variables === id;
           const tested = check.data?.backend_id === id ? check.data : row;
           return (

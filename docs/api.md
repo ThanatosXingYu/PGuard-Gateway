@@ -16,12 +16,16 @@ and risk visibility. Streaming uses standard chat chunks and optional
 `response.output_text.delta`, optional `pguard.risk`, and `response.completed`.
 
 Prefill termination emits no generated text. Decode termination discards the configured
-holdback tail before ending the stream.
+holdback tail before ending the stream. Earlier chunks already sent to the client remain visible.
+The `pguard` result identifies the applied policy, action, stage and number of released text chunks.
+The workbench selects `default` or `strict-demo` for each request. Its no-protection comparison
+uses `playground-unprotected`, available to signed-in console users. Upstream service policies still apply.
 
 ## Management
 
 ```text
 GET    /api/health
+GET    /api/playground/sample
 GET    /api/backends
 POST   /api/model-discovery
 POST   /api/backends

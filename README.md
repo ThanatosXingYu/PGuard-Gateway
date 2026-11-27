@@ -44,11 +44,15 @@ key does not grant access to the management API.
 
 ## 第一次使用
 
-1. 登录后，点击首页的 **添加模型**，或在左侧打开 **模型管理**。
-2. 选择 **这台电脑** 或 **云端服务**，填写模型软件或服务商给出的接口地址和密钥。
+1. 登录后，点击首页的 **添加模型**，或在左侧打开 **LLM 管理**。
+2. 在同一张表单填写本机软件或云端服务给出的 Base URL、API Key 和模型 ID。
 3. 点击 **读取可用模型**，选中模型名称。点击 **保存连接**，再点击 **检查连接**。
 4. 在模型旁点击 **试用**，发送一条消息。收到回答后点击 **查看本次请求记录**。
 5. 还没有自己的模型时，打开 **新手教程 → 先试用演示**。要练习调整规则，打开 **保护策略 → 复制为新方案**。
+
+工作台默认从本机 JADE-Easy 测试集的已审核隐私样本随机抽取提示词。保留同一模型和提示词，
+依次运行 **无保护**、**基础保护**、**严格保护**，即可对比网关给出的处理结果。
+内置演示使用固定回答和模拟评分。真实模型提供风险评分时，网关才能应用分数规则。
 
 The console defaults to Chinese and provides an English switch. To route most
 requests to a cloud-compatible provider, configure `PGUARD_ONLINE_BASE_URL`,
