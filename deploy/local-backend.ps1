@@ -14,7 +14,7 @@ if (-not (Test-Path $python)) {
     python -m venv $venv
 }
 
-& $python -c "import fastapi, httpx, uvicorn, pydantic, yaml" 2>$null
+& $python -c "import cryptography.fernet, fastapi, httpx, uvicorn, pydantic, yaml" 2>$null
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Installing gateway dependencies into temp/.venv"
     & $python -m pip install -e ($root + "[dev]")

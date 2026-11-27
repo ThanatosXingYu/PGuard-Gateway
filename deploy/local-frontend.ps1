@@ -12,7 +12,7 @@ try {
         Write-Host "Installing frontend dependencies"
         npm install --no-audit --no-fund
     }
-    npm run dev -- --host $Bind --port $Port
+    npm.cmd run dev -- --host $Bind --port $Port --strictPort
 } finally {
     Pop-Location
 }

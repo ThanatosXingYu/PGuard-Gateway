@@ -15,15 +15,16 @@ $backend = Start-Process -FilePath "powershell.exe" -ArgumentList @(
     "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $backendScript,
     "-Port", $BackendPort
 ) -WorkingDirectory $root -WindowStyle Hidden -PassThru `
-    -RedirectStandardOutput (Join-Path $logDir "backend.out.log") `
-    -RedirectStandardError (Join-Path $logDir "backend.err.log")
+    -RedirectStandardOutput (Join-Path $logDir "backend-$BackendPort.out.log") `
+    -RedirectStandardError (Join-Path $logDir "backend-$BackendPort.err.log")
 
+$env:PGUARD_DEV_GATEWAY = "http://127.0.0.1:$BackendPort"
 $frontend = Start-Process -FilePath "powershell.exe" -ArgumentList @(
     "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $frontendScript,
     "-Port", $FrontendPort
 ) -WorkingDirectory $root -WindowStyle Hidden -PassThru `
-    -RedirectStandardOutput (Join-Path $logDir "frontend.out.log") `
-    -RedirectStandardError (Join-Path $logDir "frontend.err.log")
+    -RedirectStandardOutput (Join-Path $logDir "frontend-$FrontendPort.out.log") `
+    -RedirectStandardError (Join-Path $logDir "frontend-$FrontendPort.err.log")
 
 Write-Host "Gateway: http://127.0.0.1:$BackendPort"
 Write-Host "Console: http://127.0.0.1:$FrontendPort"
