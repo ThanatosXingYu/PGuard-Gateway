@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import aclosing
 import logging
+import re
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Request
@@ -11,6 +12,8 @@ import anyio
 import httpx
 
 from app.errors import GatewayError
+from app.anthropic import MessageInput, message_result
+from app import model_pool
 from app.auth import InferencePrincipal, api_client_or_session, security
 from app.gateway import (
     GatewayEvent,
@@ -137,12 +140,22 @@ async def responses(
     return await serve(request, normalized, policy, principal)
 
 
+@router.post("/messages")
+async def anthropic_messages(payload: MessageInput, request: Request,
+                             x_pguard_backend: str | None = Header(default=None),
+                             x_pguard_policy: str | None = Header(default=None),
+                             principal: InferencePrincipal = Depends(api_client_or_session)):
+    backend_id, policy = await choose_context(request, payload.pguard, x_pguard_backend, x_pguard_policy, principal)
+    return await serve(request, payload.normalize(backend_id, policy.id, request.state.request_id), policy, principal)
+
+
 async def serve(request, normalized, policy, principal):
     runtime = _runtime(request)
     limits = runtime.settings.limits
     request_id = normalized.request_id
     backend = runtime.backend(normalized.backend_id)
     chat = normalized.protocol == "chat_completions"
+    anthropic = normalized.protocol == "anthropic"
     required = principal.binding is not None or runtime.production
     if required:
         if normalized.model != backend.model:
@@ -151,9 +164,14 @@ async def serve(request, normalized, policy, principal):
             raise GatewayError("Production protection is unavailable", 503, "protection_unavailable")
     normalized.require_scoring = required
     normalized.application_id = principal.application_id
+    session_id = request.headers.get("x-pguard-session-id")
+    if session_id and not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", session_id):
+        raise GatewayError("Invalid session identifier", 400, "invalid_session_id")
+    normalized.session_id = session_id or request_id
     normalized.max_output_tokens = min(normalized.max_output_tokens or limits.max_output_tokens, limits.max_output_tokens)
     normalized.max_output_bytes = limits.max_output_bytes
     session = GenerationSession(normalized, policy)
+    pinned = bool(normalized.pguard.backend or request.headers.get("x-pguard-backend"))
     response_id = f"resp_{request_id.removeprefix('req_')}"
     finished = False
 
@@ -161,7 +179,10 @@ async def serve(request, normalized, policy, principal):
         nonlocal finished
         with anyio.CancelScope(shield=True):
             try:
-                await asyncio.to_thread(runtime.audit.save, record)
+                if runtime.audit.store_raw_content:
+                    await asyncio.to_thread(runtime.audit.save, record, normalized.prompt_text(), "".join(session.text_parts))
+                else:
+                    await asyncio.to_thread(runtime.audit.save, record)
             except Exception as exc:
                 finished = True
                 logger.error("Audit write failed for %s", request_id)
@@ -175,7 +196,7 @@ async def serve(request, normalized, policy, principal):
 
     async def status(code):
         session.failure = code
-        await persist(session.finish_record(normalized.backend_id, backend.mode))
+        await persist(session.finish_record(session.request.backend_id, runtime.backend(session.request.backend_id).mode))
 
     async def record_disconnect():
         if finished:
@@ -191,16 +212,75 @@ async def serve(request, normalized, policy, principal):
         await status("tool_calls_disabled")
         raise GatewayError("Protected routes do not allow tools", 400, "tool_calls_disabled")
 
+    async def generate_one():
+        nonlocal session
+        sent_event = False
+        routes = model_pool.candidates(runtime, normalized.backend_id, pinned, principal.binding is not None)
+        for index, key in enumerate(routes):
+            candidate = runtime.backend(key)
+            active = normalized
+            if key != normalized.backend_id:
+                active = normalized.model_copy(update={"backend_id": key, "model": candidate.model})
+                session = GenerationSession(active, policy)
+            if hasattr(candidate, "retry_defaults"):
+                candidate.retry_defaults = runtime.connections.preferences.model_dump()
+            try:
+                async with aclosing(stream_backend(candidate, active, policy, session)) as events:
+                    async for event, result in events:
+                        sent_event = True
+                        if result is not None:
+                            model_pool.recover(runtime, key)
+                            result.record.protection["requested_backend"] = normalized.backend_id
+                        yield event, result
+                return
+            except Exception as exc:
+                if not model_pool.transient(exc):
+                    raise
+                if runtime.connections.preferences.pool_enabled:
+                    model_pool.failed(runtime, key)
+                if sent_event or index + 1 == len(routes):
+                    raise
+
+    async def generate():
+        nonlocal session
+        prefs = runtime.connections.preferences
+        for attempt in range(1 + prefs.request_retries):
+            visible = False
+            try:
+                async with aclosing(generate_one()) as events:
+                    async for event, result in events:
+                        visible |= event.type == "tool_call" or normalized.stream and (
+                            event.type == "text" or event.type == "risk" and normalized.pguard.debug_events
+                        )
+                        yield event, result
+                return
+            except Exception as exc:
+                if visible or attempt == prefs.request_retries or not model_pool.transient(exc):
+                    raise
+                await asyncio.sleep(prefs.request_retry_ms / 1000)
+                session = GenerationSession(normalized, policy)
+
     async def run():
         acquired = runtime.inference_slots.acquire(blocking=False)
         try:
             if not acquired:
                 raise GatewayError("Inference capacity is busy", 429, "inference_busy")
+            loop = asyncio.get_running_loop()
+            rpm = runtime.connections.preferences.relay_rpm
+            if rpm:
+                now = loop.time()
+                while runtime.relay_starts and runtime.relay_starts[0] <= now - 60:
+                    runtime.relay_starts.popleft()
+                if len(runtime.relay_starts) >= rpm:
+                    raise GatewayError("Gateway request rate limit reached", 429, "relay_rate_limit")
+                runtime.relay_starts.append(now)
             end_time = request.state.deadline
-            async with aclosing(stream_backend(backend, normalized, policy, session)) as events:
+            first_seconds = runtime.connections.preferences.first_output_timeout
+            next_deadline = min(end_time, loop.time() + first_seconds) if first_seconds else end_time
+            async with aclosing(generate()) as events:
                 while True:
                     try:
-                        async with asyncio.timeout_at(end_time):
+                        async with asyncio.timeout_at(next_deadline):
                             event, result = await anext(events)
                     except StopAsyncIteration:
                         break
@@ -208,6 +288,8 @@ async def serve(request, normalized, policy, principal):
                         await persist(result.record)
                         yield result
                     else:
+                        if event.type in {"text", "tool_call"}:
+                            next_deadline = end_time
                         yield event
         except (asyncio.CancelledError, GeneratorExit):
             await record_disconnect()
@@ -236,6 +318,8 @@ async def serve(request, normalized, policy, principal):
             async with aclosing(run()) as events:
                 async for item in events:
                     if isinstance(item, GenerationResult):
+                        if anthropic:
+                            return message_result(item)
                         return chat_payload(item) if chat else responses_payload(item)
             raise GatewayError("Model returned no result", 502, "upstream_failed")
 
@@ -256,14 +340,29 @@ async def serve(request, normalized, policy, principal):
 
     async def event_stream():
         try:
-            if not chat:
+            if anthropic:
+                yield responses_event("message_start", {"message": {
+                    "id": "msg_" + request_id.removeprefix("req_"), "type": "message", "role": "assistant",
+                    "model": normalized.model, "content": [], "stop_reason": None, "stop_sequence": None,
+                    "usage": {"input_tokens": 0, "output_tokens": 0},
+                }})
+            elif not chat:
                 yield responses_event("response.created", {
                     "response": {"id": response_id, "status": "in_progress"}, "request_id": request_id,
                 })
+            block_started = False
             async with aclosing(run()) as events:
                 async for item in events:
                     if isinstance(item, GenerationResult):
-                        if chat:
+                        if anthropic:
+                            body = message_result(item)
+                            if block_started:
+                                yield responses_event("content_block_stop", {"index": 0})
+                            yield responses_event("message_delta", {"delta": {
+                                "stop_reason": body["stop_reason"], "stop_sequence": None,
+                            }, "usage": body["usage"], "pguard": body["pguard"]})
+                            yield responses_event("message_stop", {})
+                        elif chat:
                             reason = chat_payload(item)["choices"][0]["finish_reason"]
                             final = chat_chunk(request_id, normalized.model, finish_reason=reason)
                             final.update(pguard=policy_summary(item), usage=item.usage.model_dump())
@@ -273,7 +372,12 @@ async def serve(request, normalized, policy, principal):
                             yield responses_event("response.completed", {"response": responses_payload(item)})
                     elif item.type == "text":
                         text = item.payload["text"]
-                        if chat:
+                        if anthropic:
+                            if not block_started:
+                                yield responses_event("content_block_start", {"index": 0, "content_block": {"type": "text", "text": ""}})
+                                block_started = True
+                            yield responses_event("content_block_delta", {"index": 0, "delta": {"type": "text_delta", "text": text}})
+                        elif chat:
                             yield encode_sse(chat_chunk(request_id, normalized.model, text=text))
                         else:
                             yield responses_event("response.output_text.delta", {"response_id": response_id, "delta": text})
@@ -282,7 +386,11 @@ async def serve(request, normalized, policy, principal):
                     elif item.type == "tool_call" and chat:
                         yield encode_sse(chat_chunk(request_id, normalized.model, tool_calls=item.payload["tool_calls"]))
         except GatewayError as exc:
-            yield encode_sse({"error": {"code": exc.code, "message": exc.message, "request_id": request_id}}, event="error")
+            error = {"code": exc.code, "message": exc.message, "request_id": request_id}
+            if anthropic:
+                yield responses_event("error", {"error": {**error, "type": "api_error"}})
+            else:
+                yield encode_sse({"error": error}, event="error")
 
     return ClosingStreamingResponse(event_stream(), record_disconnect, media_type="text/event-stream")
 

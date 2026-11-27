@@ -87,6 +87,7 @@ def api_client_or_session(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security)],
 ) -> InferencePrincipal:
     token = credentials.credentials if credentials else None
+    token = token or request.headers.get("x-api-key")
     session = request.app.state.auth.verify(token)
     if session is not None:
         return InferencePrincipal()

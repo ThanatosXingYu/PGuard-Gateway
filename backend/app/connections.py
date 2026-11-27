@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr, model_val
 
 from .errors import GatewayError
 from .local_state import save_json
+from .profile import ModelOptions
 
 
 class ConnectionInput(BaseModel):
@@ -20,7 +21,8 @@ class ConnectionInput(BaseModel):
     model: str = Field(min_length=1, max_length=200)
     api_key: SecretStr | None = None
     make_default: bool = False
-    upstream_protocol: Literal["chat", "responses"] = "chat"
+    upstream_protocol: Literal["chat", "responses", "anthropic", "ollama"] = "chat"
+    options: ModelOptions = Field(default_factory=ModelOptions)
 
     @model_validator(mode="after")
     def validate_address(self):
@@ -44,6 +46,24 @@ class Preferences(BaseModel):
     sample_group: Literal["all", "normal", "privacy", "comparison"] = "all"
     request_page_size: Literal[10, 20, 50] = 20
     max_reply_tokens: int | None = Field(default=None, ge=16, le=131072)
+    capture_content: bool = False
+    relay_timeout: int | None = Field(None, ge=1, le=3600)
+    relay_rpm: int = Field(0, ge=0, le=600000)
+    first_output_timeout: int = Field(0, ge=0, le=3600)
+    connect_retries: int = Field(0, ge=0, le=5)
+    empty_retries: int = Field(0, ge=0, le=5)
+    stream_retries: int = Field(0, ge=0, le=5)
+    retry_ms: int = Field(500, ge=0, le=60000)
+    connect_delay_ms: int | None = Field(None, ge=0, le=60000)
+    empty_delay_ms: int | None = Field(None, ge=0, le=60000)
+    stream_delay_ms: int | None = Field(None, ge=0, le=60000)
+    pool_enabled: bool = False
+    pinned_fallback: bool = False
+    breaker_threshold: int = Field(3, ge=1, le=50)
+    cooldown_seconds: int = Field(60, ge=1, le=3600)
+    fallback_attempts: int = Field(1, ge=0, le=8)
+    request_retries: int = Field(0, ge=0, le=3)
+    request_retry_ms: int = Field(1000, ge=0, le=60000)
 
 
 class Connections:
@@ -68,6 +88,7 @@ class Connections:
     def adapter_config(self, row):
         config = {k: row[k] for k in ("type", "label", "base_url", "model")}
         config["upstream_protocol"] = row.get("upstream_protocol", "chat")
+        config["options"] = row.get("options", {})
         if row.get("encrypted_key"):
             config["connection_key"] = self._cipher().decrypt(row["encrypted_key"].encode()).decode()
         return config
@@ -83,6 +104,7 @@ class Connections:
         kind = form.kind or ("cloud" if form.base_url.scheme == "https" else "local")
         return dict(label=form.label, model=form.model, base_url=address, encrypted_key=secret,
                     upstream_protocol=form.upstream_protocol,
+                    options=form.options.model_dump(mode="json"),
                     type=("local_openai_compatible" if kind == "local" else "remote_openai_compatible"))
 
     def put(self, runtime, form, backend_id=None):
@@ -91,6 +113,8 @@ class Connections:
         backend_id = backend_id or "model-" + uuid4().hex[:16]
         row = self.prepare(form, self.models.get(backend_id))
         runtime.egress.check(row["base_url"])
+        if form.options.proxy:
+            runtime.egress.check(str(form.options.proxy))
         config = self.adapter_config(row)
         from adapters.factory import create_backend
         adapter = create_backend(backend_id, config, runtime.egress)

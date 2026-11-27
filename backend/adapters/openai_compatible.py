@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from collections import deque
+import asyncio
+from threading import Lock
+from time import monotonic
 from contextlib import aclosing
 from datetime import datetime, timezone
 from codecs import getincrementaldecoder
@@ -13,6 +17,8 @@ import uuid
 import httpx
 
 from app.egress import ModelEgress
+from app.profile import ModelOptions
+from adapters.messages import credentials, endpoint, generate_messages, model_names
 from app.errors import GatewayError
 from app.models import (
     BackendHealth,
@@ -121,6 +127,23 @@ class OpenAICompatibleBackend:
         self.mode = "native_sglang" if self.native else "proxy"
         self.upstream_protocol = config.get("upstream_protocol", "chat")
         self.egress = egress or ModelEgress(False, [])
+        self.options = ModelOptions.model_validate(config.get("options", {}))
+        self.timeout = min(self.timeout, self.options.timeout)
+        self._starts = deque()
+        self._rate_lock = Lock()
+        self.retry_defaults = {}
+
+    def client(self, timeout=None):
+        proxy = str(self.options.proxy) if self.options.proxy else None
+        if proxy:
+            self.egress.check(proxy)
+        return httpx.AsyncClient(timeout=timeout or self.timeout, trust_env=False, follow_redirects=False, proxy=proxy)
+
+    def request_headers(self, request):
+        headers = self.headers
+        if self.options.session_header:
+            headers[self.options.session_header] = request.session_id or request.request_id
+        return headers
 
     def _endpoint(self, path: str) -> str:
         return self.egress.check(self.base_url) + path
@@ -128,8 +151,9 @@ class OpenAICompatibleBackend:
     @property
     def headers(self) -> dict[str, str]:
         headers = {"Accept": "text/event-stream", "Content-Type": "application/json", "Accept-Encoding": "identity"}
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
+        headers.update(credentials(self.upstream_protocol, self.api_key))
+        if self.options.user_agent:
+            headers["User-Agent"] = self.options.user_agent
         return headers
 
     def _payload(self, request: NormalizedGenerationRequest) -> dict[str, Any]:
@@ -141,7 +165,11 @@ class OpenAICompatibleBackend:
         if request.temperature is not None:
             payload["temperature"] = request.temperature
         if request.max_output_tokens is not None:
-            payload["max_tokens"] = request.max_output_tokens
+            payload[self.options.cap_field] = request.max_output_tokens
+        if self.options.effort != "auto":
+            payload["reasoning_effort"] = self.options.effort
+        if self.options.thinking != "auto":
+            payload["thinking"] = {"type": self.options.thinking}
         if request.tools:
             payload["tools"] = [tool.model_dump(exclude_none=True) for tool in request.tools]
         if request.tool_choice is not None:
@@ -153,9 +181,9 @@ class OpenAICompatibleBackend:
     async def _generate_nonstream(
         self, request: NormalizedGenerationRequest
     ) -> AsyncIterator[GatewayEvent]:
-        async with httpx.AsyncClient(timeout=self.timeout, trust_env=False, follow_redirects=False) as client:
+        async with self.client() as client:
             response = await client.post(
-                self._endpoint("/chat/completions"), headers=self.headers, json=self._payload(request)
+                self._endpoint("/chat/completions"), headers=self.request_headers(request), json=self._payload(request)
             )
             response.raise_for_status()
             data = response.json()
@@ -206,11 +234,11 @@ class OpenAICompatibleBackend:
     async def _generate_stream(
         self, request: NormalizedGenerationRequest
     ) -> AsyncIterator[GatewayEvent]:
-        async with httpx.AsyncClient(timeout=self.timeout, trust_env=False, follow_redirects=False) as client:
+        async with self.client() as client:
             async with client.stream(
                 "POST",
                 self._endpoint("/chat/completions"),
-                headers=self.headers,
+                headers=self.request_headers(request),
                 json=self._payload(request),
             ) as response:
                 response.raise_for_status()
@@ -280,7 +308,71 @@ class OpenAICompatibleBackend:
     async def generate(
         self, request: NormalizedGenerationRequest, policy: CompiledPolicy
     ) -> AsyncIterator[GatewayEvent]:
-        if self.upstream_protocol == "responses":
+        opts = self.options
+        if opts.context_k and len(request.prompt_text().encode()) > opts.context_k * 1024:
+            raise GatewayError("Input exceeds the configured context budget", 413, "context_limit")
+        request = request.model_copy(update={
+            "max_output_tokens": min(request.max_output_tokens or opts.max_tokens, opts.max_tokens)
+            if opts.max_tokens else request.max_output_tokens,
+            "stream": request.stream and opts.streaming,
+        })
+        retries = {"connect": 0, "empty": 0, "stream": 0}
+        while True:
+            self._admit()
+            emitted = False
+            held = []
+            try:
+                async with aclosing(self._once(request)) as events:
+                    async for event in events:
+                        if event.type == "usage" and not emitted:
+                            held.append(event)
+                            continue
+                        emitted = True
+                        yield event
+                if not emitted and not request.require_scoring:
+                    raise GatewayError("Empty model reply", 502, "empty_response")
+                for event in held:
+                    yield event
+                return
+            except (httpx.RequestError, httpx.HTTPStatusError, GatewayError) as exc:
+                if emitted:
+                    raise
+                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in {408,429,500,502,503,504}:
+                    raise
+                if isinstance(exc, GatewayError) and exc.code not in {"empty_response","upstream_stream_error","upstream_disconnected"}:
+                    raise
+                layer = "connect"
+                if isinstance(exc, GatewayError):
+                    layer = "empty" if exc.code == "empty_response" else "stream"
+                key = layer + "_retries"
+                limit = getattr(opts, key)
+                limit = self.retry_defaults.get(key, 0) if limit is None else limit
+                if retries[layer] >= limit:
+                    raise
+                retries[layer] += 1
+                local_delay = getattr(opts, layer + "_delay_ms")
+                delay = next(value for value in (
+                    local_delay, opts.retry_ms, self.retry_defaults.get(layer + "_delay_ms"),
+                    self.retry_defaults.get("retry_ms"), 500,
+                ) if value is not None)
+                await asyncio.sleep(delay / 1000)
+
+    def _admit(self):
+        if not self.options.rps and not self.options.rpm:
+            return
+        now = monotonic()
+        with self._rate_lock:
+            while self._starts and self._starts[0] <= now - 60:
+                self._starts.popleft()
+            if ((self.options.rps and sum(t > now - 1 for t in self._starts) >= self.options.rps)
+                    or (self.options.rpm and len(self._starts) >= self.options.rpm)):
+                raise GatewayError("Model rate limit reached", 429, "model_rate_limit")
+            self._starts.append(now)
+
+    async def _once(self, request):
+        if self.upstream_protocol in {"anthropic", "ollama"}:
+            generator = generate_messages(self, request, _bounded_lines)
+        elif self.upstream_protocol == "responses":
             generator = self._generate_responses(request)
         else:
             generator = (
@@ -310,9 +402,11 @@ class OpenAICompatibleBackend:
             payload["max_output_tokens"] = request.max_output_tokens
         if request.temperature is not None:
             payload["temperature"] = request.temperature
+        if self.options.effort != "auto":
+            payload["reasoning"] = {"effort": self.options.effort}
         limit = max(1048576, (request.max_output_bytes or 262144) * 16)
-        async with httpx.AsyncClient(timeout=self.timeout, trust_env=False, follow_redirects=False) as client:
-            async with client.stream("POST", self._endpoint("/responses"), headers=self.headers, json=payload) as response:
+        async with self.client() as client:
+            async with client.stream("POST", self._endpoint("/responses"), headers=self.request_headers(request), json=payload) as response:
                 response.raise_for_status()
                 if request.stream:
                     async for event in self._responses_stream(request, response, limit):
@@ -400,11 +494,11 @@ class OpenAICompatibleBackend:
             "response_scoring": False,
         }
         try:
-            async with httpx.AsyncClient(timeout=min(10.0, self.timeout), trust_env=False, follow_redirects=False) as client:
-                response = await client.get(self._endpoint("/models"), headers=self.headers)
+            async with self.client(min(10.0, self.timeout)) as client:
+                response = await client.get(endpoint(self.egress.check(self.base_url), self.upstream_protocol, True), headers=self.headers)
                 response.raise_for_status()
                 catalog = response.json()
-                if self.model not in {item.get("id") for item in catalog.get("data", []) if isinstance(item, dict)}:
+                if self.model not in model_names(catalog, self.upstream_protocol):
                     raise ValueError("model_missing")
             return BackendHealth(
                 backend_id=self.backend_id,

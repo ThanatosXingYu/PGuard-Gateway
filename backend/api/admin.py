@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from app.errors import GatewayError
 from app.auth import current_session
+from app import model_pool
 from app.applications import ApplicationBinding, IssuedBinding
 from app.backend_probe import probe_backend
 from app.runtime import GatewayRuntime
@@ -31,6 +32,20 @@ def _runtime(request: Request) -> GatewayRuntime:
 @router.get("/applications")
 async def list_applications(request: Request):
     return {"applications": _runtime(request).applications.list()}
+
+
+@router.get("/model-pool")
+async def pool_status(request: Request):
+    return {"members": model_pool.members(_runtime(request))}
+
+
+@router.post("/model-pool/{backend_id}/recover")
+async def recover_model(backend_id: str, request: Request):
+    runtime = _runtime(request)
+    if backend_id not in runtime.backends:
+        raise GatewayError("Model not found", 404, "backend_not_found")
+    model_pool.recover(runtime, backend_id)
+    return {"id": backend_id}
 
 
 @router.post("/applications", status_code=201)
@@ -87,7 +102,7 @@ async def list_backends(request: Request) -> dict[str, Any]:
                     type=config["type"], mode=adapter.mode, status="unchecked", model=adapter.model)
         values.append({**status.model_dump(), "managed": backend_id in runtime.connections.models,
                        "base_url": config.get("base_url"), "has_key": bool(getattr(adapter, "api_key", "")),
-                       "upstream_protocol": config.get("upstream_protocol", "chat")})
+                       "upstream_protocol": config.get("upstream_protocol", "chat"), "options": config.get("options", {})})
     return {"backends": values, "default_backend": runtime.settings.defaults.backend_id}
 
 
@@ -152,6 +167,7 @@ async def set_preferences(form: Preferences, request: Request):
     runtime.connections.commit(runtime.connections.models, form)
     runtime.settings.defaults.backend_id = form.default_backend
     runtime.settings.data.retain_days = runtime.audit.retain_days = form.retain_days
+    runtime.audit.store_raw_content = form.capture_content
     return await preferences(request)
 
 

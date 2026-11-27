@@ -116,7 +116,11 @@ class AuditRepository:
                 f"SELECT * FROM requests {where} ORDER BY created_at DESC LIMIT ? OFFSET ?",
                 (*params, min(limit, 200), max(offset, 0)),
             ).fetchall()
-        return [self._row(row) for row in rows]
+        result = [self._row(row) for row in rows]
+        for item in result:
+            item.pop("raw_prompt", None)
+            item.pop("raw_response", None)
+        return result
 
     def count(self, action: str | None = None, policy_id: str | None = None, query: str | None = None) -> int:
         clauses: list[str] = []

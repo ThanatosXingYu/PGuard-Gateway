@@ -28,7 +28,7 @@ __all__ = [
 ]
 
 
-Protocol = Literal["chat_completions", "responses"]
+Protocol = Literal["chat_completions", "responses", "anthropic"]
 
 
 class BackendType(StrEnum):
@@ -95,6 +95,7 @@ class NormalizedGenerationRequest(BaseModel):
     pguard: PGuardOptions = Field(default_factory=PGuardOptions)
     require_scoring: bool = False
     application_id: str | None = None
+    session_id: str | None = None
     max_output_bytes: int | None = None
 
     def prompt_text(self) -> str:

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+from collections import deque
+import json
 from threading import BoundedSemaphore
 
 from adapters.base import GuardBackend
@@ -20,11 +22,13 @@ class GatewayRuntime:
         self.egress = ModelEgress(self.production, self.settings.allowed_model_urls)
         self.applications = ApplicationKeys(self.settings.resolve(self.settings.data.runtime_dir) / "applications.json")
         self.inference_slots = BoundedSemaphore(self.settings.limits.inference_concurrency)
+        self.relay_starts = deque()
         self.evaluation_slots = BoundedSemaphore(self.settings.limits.evaluation_concurrency)
         self.backend_configs = load_backends(self.settings)
         self.connections = Connections(self.settings.resolve(self.settings.data.runtime_dir), Preferences(
             default_backend=self.settings.defaults.backend_id,
             retain_days=self.settings.data.retain_days,
+            capture_content=self.settings.data.store_raw_content,
         ))
         self.backend_configs.update({
             key: self.connections.adapter_config(row) for key, row in self.connections.models.items()
@@ -45,8 +49,10 @@ class GatewayRuntime:
         self.audit = AuditRepository(
             self.settings.resolve(self.settings.data.audit_db),
             retain_days=self.settings.data.retain_days,
-            store_raw_content=self.settings.data.store_raw_content,
+            store_raw_content=prefs.capture_content,
         )
+        self.pool_state_path = self.settings.resolve(self.settings.data.runtime_dir) / "pool-state.json"
+        self.pool_failures = json.loads(self.pool_state_path.read_text(encoding="utf-8")) if self.pool_state_path.exists() else {}
         from evaluation.runner import EvaluationManager
 
         self.evaluations = EvaluationManager(self)

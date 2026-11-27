@@ -25,7 +25,8 @@ class RequestLimits:
             return await self.app(scope, receive, send_with_id)
 
         limits = scope["app"].state.runtime.settings.limits
-        deadline = asyncio.get_running_loop().time() + limits.request_timeout_seconds
+        requested = scope["app"].state.runtime.connections.preferences.relay_timeout
+        deadline = asyncio.get_running_loop().time() + min(requested or limits.request_timeout_seconds, limits.request_timeout_seconds)
         scope["state"]["deadline"] = deadline
         body = bytearray()
         try:
