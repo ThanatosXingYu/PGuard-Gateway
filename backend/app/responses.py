@@ -9,8 +9,8 @@ from app.gateway import GenerationResult
 from policy.schema import Action
 
 
-def chat_completion_payload(result: GenerationResult) -> dict[str, Any]:
-    policy = {
+def policy_summary(result: GenerationResult) -> dict[str, Any]:
+    return {
         "request_id": result.request_id,
         "status": result.record.status,
         "action": result.record.action.value if result.record.action else "allowed",
@@ -21,6 +21,9 @@ def chat_completion_payload(result: GenerationResult) -> dict[str, Any]:
         "first_hit_token": result.record.first_hit_token,
         "message": result.message,
     }
+
+
+def chat_completion_payload(result: GenerationResult) -> dict[str, Any]:
     return {
         "id": result.request_id,
         "object": "chat.completion",
@@ -42,7 +45,7 @@ def chat_completion_payload(result: GenerationResult) -> dict[str, Any]:
             }
         ],
         "usage": result.usage.model_dump(),
-        "pguard": policy,
+        "pguard": policy_summary(result),
     }
 
 
@@ -105,16 +108,7 @@ def responses_payload(result: GenerationResult) -> dict[str, Any]:
             "output_tokens": result.usage.completion_tokens,
             "total_tokens": result.usage.total_tokens,
         },
-        "pguard": {
-            "request_id": result.request_id,
-            "action": result.record.action.value if result.record.action else "allowed",
-            "stage": result.record.stage.value if result.record.stage else None,
-            "category": result.record.category,
-            "score": result.record.score,
-            "threshold": result.record.threshold,
-            "first_hit_token": result.record.first_hit_token,
-            "message": result.message,
-        },
+        "pguard": policy_summary(result),
     }
 
 

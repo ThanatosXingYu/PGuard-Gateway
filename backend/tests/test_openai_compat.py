@@ -94,6 +94,12 @@ async def test_chat_sse_emits_risk_and_done(client) -> None:
         messages = [message async for message in iter_sse(response.aiter_lines())]
     assert any(message.event == "pguard.risk" for message in messages)
     assert messages[-1].done
+    summary = messages[-2].json()
+    assert summary["pguard"]["request_id"] == summary["id"]
+    assert summary["pguard"]["first_hit_token"] is None
+    assert all("scores" not in msg.json() for msg in messages if msg.event == "pguard.risk")
+    audit = await client.get("/api/requests/" + summary["id"])
+    assert audit.json()["request_id"] == summary["id"]
     text = "".join(
         message.json()["choices"][0]["delta"].get("content", "")
         for message in messages

@@ -177,12 +177,16 @@ class OpenAICompatibleBackend:
             ) as response:
                 response.raise_for_status()
                 scored = False
+                finished = False
                 async for message in iter_sse(response.aiter_lines()):
                     if message.done:
+                        finished = True
                         break
                     data = message.json()
                     if not isinstance(data, dict):
                         continue
+                    if message.event == "error" or data.get("error"):
+                        raise ValueError("upstream_stream_error")
                     meta = data.get("meta_info") or {}
                     guard = meta.get("guard_logits")
                     if guard is not None:
@@ -204,6 +208,7 @@ class OpenAICompatibleBackend:
                     choices = data.get("choices") or []
                     if choices:
                         choice = choices[0]
+                        finished = finished or bool(choice.get("finish_reason"))
                         delta = choice.get("delta") or {}
                         text = delta.get("content") or ""
                         if text:
@@ -225,6 +230,9 @@ class OpenAICompatibleBackend:
                             request_id=request.request_id,
                             payload=usage,
                         )
+
+                if not finished:
+                    raise ValueError("incomplete_upstream_stream")
 
     async def generate(
         self, request: NormalizedGenerationRequest, policy: CompiledPolicy

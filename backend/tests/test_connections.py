@@ -52,6 +52,34 @@ def test_connection_lifecycle_survives_restart(monkeypatch, tmp_path):
         assert key not in [r["backend_id"] for r in client.get("/api/backends").json()["backends"]]
 
 
+@pytest.mark.parametrize(("status", "upstream", "expected"), [
+    (200, {"data": [{"id": "one"}, {"id": "one"}, {"id": "two"}, {"id": ""}]}, ["one", "two"]),
+    (200, {"data": []}, []),
+    (403, {}, "http_403"),
+    (200, {"data": "unexpected"}, "discovery_failed"),
+])
+def test_model_discovery(monkeypatch, status, upstream, expected):
+    async def get_models(self, url, *, headers):
+        assert url == "https://example.invalid/v1/models"
+        assert headers["Authorization"] == "Bearer sample-key"
+        return httpx.Response(status, json=upstream, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", get_models)
+    form = dict(kind="cloud", base_url="https://example.invalid/v1", api_key="sample-key")
+    with TestClient(create_app()) as client:
+        endpoint = "/api/model-discovery"
+        assert client.post(endpoint, json=form).status_code == 401
+        login(client)
+        invalid = client.post(endpoint, json={**form, "base_url": "http://example.invalid/v1"})
+        assert invalid.status_code == 400
+        response = client.post(endpoint, json=form)
+        assert "sample-key" not in response.text
+        if isinstance(expected, list):
+            assert response.status_code == 200 and response.json()["models"] == expected
+        else:
+            assert response.status_code == 502 and response.json()["error"]["code"] == expected
+
+
 def test_custom_policy_is_still_active_after_restart():
     with TestClient(create_app()) as client:
         login(client)

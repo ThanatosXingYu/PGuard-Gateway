@@ -214,10 +214,15 @@ async def stream_backend(
     async for event in backend.generate(request, policy):
         if event.type == "risk":
             hit = session.observe_risk(event.payload)
+            # Send the matched rule or a score observation without the raw score vector.
+            summary = session.risk_events[-1] if hit else {
+                key: event.payload[key] for key in ("stage", "token_index", "category", "score")
+                if key in event.payload
+            }
+            yield GatewayEvent(type="risk", request_id=request.request_id, payload=summary), None
             if hit is not None and should_stop(hit.rule.action):
                 if hit.rule.stage is Stage.DECODE:
                     holdback.discard()
-                yield event, None
                 if hit.rule.action is Action.REPLACE and hit.rule.message:
                     session.blocked = False
                     session.add_text(hit.rule.message)
@@ -234,7 +239,6 @@ async def stream_backend(
                         None,
                     )
                 break
-            yield event, None
         elif event.type == "text":
             if session.blocked:
                 break

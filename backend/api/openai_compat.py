@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import json
-import time
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, Request
@@ -22,6 +21,7 @@ from app.models import ChatCompletionRequest, ModelInfo, ResponsesRequest
 from app.runtime import GatewayRuntime
 from app.responses import (
     chat_chunk,
+    policy_summary,
     chat_completion_payload as chat_payload,
     responses_event,
     responses_payload,
@@ -85,7 +85,7 @@ async def chat_completions(
     backend = runtime.backend(backend_id)
 
     async def persist(result: GenerationResult) -> None:
-        await __import__("asyncio").to_thread(runtime.audit.save, result.record)
+        await asyncio.to_thread(runtime.audit.save, result.record)
 
     if not payload.stream:
         try:
@@ -110,9 +110,11 @@ async def chat_completions(
                     yield encode_sse(chat_chunk(request_id, normalized.model, tool_calls=event.payload.get("tool_calls", [])))
             if result is None:
                 raise RuntimeError("generation result missing")
-            yield encode_sse(chat_chunk(request_id, normalized.model, finish_reason="safety" if result.blocked else "stop"))
-            yield encode_sse("[DONE]")
             await persist(result)
+            final = chat_chunk(request_id, normalized.model, finish_reason="safety" if result.blocked else "stop")
+            final.update(pguard=policy_summary(result), usage=result.usage.model_dump())
+            yield encode_sse(final)
+            yield encode_sse("[DONE]")
         except Exception as exc:
             yield encode_sse({"error": {"message": type(exc).__name__, "type": "server_error"}}, event="error")
 
@@ -138,7 +140,7 @@ async def responses(
             result = await consume_backend(backend, normalized, policy)
         except Exception as exc:
             raise GatewayError(f"backend request failed: {type(exc).__name__}", 502, "backend_error") from exc
-        await __import__("asyncio").to_thread(runtime.audit.save, result.record)
+        await asyncio.to_thread(runtime.audit.save, result.record)
         return responses_payload(result)
 
     async def event_stream():
@@ -158,8 +160,8 @@ async def responses(
                 yield responses_event("pguard.risk", {"response_id": response_id, **event.payload})
         if result is None:
             raise RuntimeError("generation result missing")
+        await asyncio.to_thread(runtime.audit.save, result.record)
         yield responses_event("response.completed", {"response": responses_payload(result)})
-        await __import__("asyncio").to_thread(runtime.audit.save, result.record)
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
