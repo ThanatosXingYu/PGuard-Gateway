@@ -68,7 +68,11 @@ export function PlaygroundPage() {
   const [failedId, setFailedId] = useState<string>();
   const selectedBackend = backends.data?.backends.find((backend) => backend.backend_id === backendId);
   const protocol = selectedBackend?.upstream_protocol ?? "chat";
-  const available = protection === "off" || policies.data?.policies.some(p => p.id === policyId && p.enabled);
+  const supportsProtection = protection === "off" || selectedBackend?.mode !== "proxy";
+  const policyAvailable = (
+    protection === "off" || policies.data?.policies.some(p => p.id === policyId && p.enabled)
+  );
+  const available = supportsProtection && policyAvailable;
   const levels: Record<Protection, string> = {
     off: w("无保护", "No protection"),
     basic: w("基础保护", "Basic"),
@@ -122,8 +126,20 @@ export function PlaygroundPage() {
         }
       }
     } catch (issue) {
-      if (issue instanceof ApiError) setFailedId(issue.requestId);
-      setError(w("回答未完成。请到「模型管理」检查连接后重试。","The reply did not finish. Check the connection in Model management and try again."));
+      if (issue instanceof ApiError) {
+        setFailedId(issue.requestId);
+        setError(issue.code === "backend_scoring_unavailable"
+          ? w(
+              "当前模型无法提供 PGuard 风险评分，不能执行保护策略。请选择「无保护」，或切换到内置 PGuard 评分模型。",
+              "This model cannot provide PGuard risk scores, so protection cannot run. Select No protection or use a scoring model.",
+            )
+          : w(
+              "回答未完成。请到「模型管理」检查连接后重试。",
+              "The reply did not finish. Check the connection in Model management and try again.",
+            ));
+      } else {
+        setError(w("回答未完成。请稍后重试。", "The reply did not finish. Try again later."));
+      }
     } finally {
       setBusy(false);
     }
@@ -198,9 +214,15 @@ export function PlaygroundPage() {
                 <Link className="back-link" to="/guide#protection-levels">{w("三档有什么区别？", "Compare protection levels")}</Link>
               </fieldset>
               {protection !== "off" && selectedBackend?.mode === "proxy" && (
-                <p className="hint">{w("当前模型未提供风险评分，网关无法用规则判断这条回答。", "This model provides no risk scores for gateway rules.")}</p>
+                <p role="alert" className="error-box">
+                  {w(
+                    "当前模型只负责转发，无法提供 PGuard 风险评分，因此不能执行基础或严格保护。请选择「无保护」，或到「模型管理」切换到内置 PGuard 评分模型。",
+                    "This model only relays requests and cannot provide PGuard risk scores, so Basic and Strict protection cannot run. Select No protection or use a PGuard scoring model in Model management.",
+                  )}{" "}
+                  <Link to="/backends">{w("查看模型管理", "Open Model management")}</Link>
+                </p>
               )}
-              {protection !== "off" && !available && !policies.isLoading && (
+              {protection !== "off" && !policyAvailable && !policies.isLoading && (
                 <p role="alert" className="error-box">{w("该保护方案不可用。", "This preset is unavailable.")} <Link to="/policies">{w("查看保护策略", "View policies")}</Link></p>
               )}
               <div className="composer">

@@ -156,6 +156,12 @@ async def serve(request, normalized, policy, principal):
     backend = runtime.backend(normalized.backend_id)
     chat = normalized.protocol == "chat_completions"
     anthropic = normalized.protocol == "anthropic"
+    if policy.enabled and getattr(backend, "mode", "proxy") == "proxy":
+        raise GatewayError(
+            "This model connection cannot provide PGuard risk scores. Select No protection or a scoring model.",
+            400,
+            "backend_scoring_unavailable",
+        )
     required = principal.binding is not None or runtime.production
     if required:
         if normalized.model != backend.model:

@@ -59,10 +59,11 @@ def test_anthropic_native_roundtrip_and_capture(monkeypatch, streaming):
         setup_console(client)
         store(client, options={"max_tokens": 90, "effort": "low", "session_header": "X-Session-ID", "user_agent": "fixture-agent"})
         prefs(client, capture_content=True).raise_for_status()
-        session_key = client.headers.pop("Authorization").removeprefix("Bearer ")
+        session_key = client.headers["Authorization"].removeprefix("Bearer ")
         reply = client.post("/v1/messages", headers={"x-api-key": session_key}, json={
             "system": [{"type": "text", "text": "Be brief."}], "messages": [{"role": "user", "content": "Hello!"}],
             "model": "fixture", "max_tokens": 100, "stream": streaming,
+            "pguard": {"policy": "playground-unprotected"},
         })
         reply.raise_for_status()
         if streaming:
@@ -73,7 +74,6 @@ def test_anthropic_native_roundtrip_and_capture(monkeypatch, streaming):
         else:
             assert reply.json()["content"] == [{"type": "text", "text": "hello"}]
             assert reply.json()["usage"] == {"input_tokens": 4, "output_tokens": 2}
-        client.headers["Authorization"] = "Bearer " + session_key
         audit = client.get("/api/requests/" + reply.headers["x-request-id"]).json()
         assert audit["raw_prompt"] == "Be brief.\nuser: Hello!" and audit["raw_response"] == "hello"
         assert audit["protocol"] == "anthropic"
@@ -100,7 +100,8 @@ def test_ollama_discovery_and_generation(monkeypatch, streaming):
             "options": {"max_tokens": 64, "context_k": 2}, "make_default": True})
         response.raise_for_status()
         reply = client.post("/v1/chat/completions", json={"model": "fixture", "stream": streaming,
-            "messages": [{"role": "user", "content": "Hello"}]})
+            "messages": [{"role": "user", "content": "Hello"}],
+            "pguard": {"policy": "playground-unprotected"}})
         assert "local reply" in reply.text and "upstream_failed" not in reply.text
 
 
@@ -119,7 +120,8 @@ def test_retry_then_fallback_and_cooldown(monkeypatch):
         store(client, "excluded", "chat", {"priority": 99, "pool_exclude": True})
         primary = store(client, "primary", "chat")
         prefs(client, pool_enabled=True, breaker_threshold=1, retry_ms=0, connect_retries=1).raise_for_status()
-        payload = {"model": "primary", "messages": [{"role":"user","content":"Hello"}]}
+        payload = {"model": "primary", "messages": [{"role":"user","content":"Hello"}],
+                   "pguard": {"policy": "playground-unprotected"}}
         result = client.post("/v1/chat/completions", json=payload)
         assert result.json()["choices"][0]["message"]["content"] == "from backup"
         assert attempts == ["primary", "primary", "backup"]

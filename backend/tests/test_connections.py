@@ -39,7 +39,15 @@ def test_connection_lifecycle_survives_restart(monkeypatch, tmp_path):
             assert json["model"] == "my-model" and json["messages"][0]["content"] == "Hello"
             return httpx.Response(200, json={"choices": [{"message": {"content": "Hello back"}}]}, request=httpx.Request("POST", url))
         monkeypatch.setattr(httpx.AsyncClient, "post", upstream_post)
-        reply = client.post("/v1/chat/completions", json={"model": "my-model", "messages": [{"role":"user","content":"Hello"}]})
+        protected = client.post("/v1/chat/completions", json={
+            "model": "my-model", "messages": [{"role":"user","content":"Hello"}],
+        })
+        assert protected.status_code == 400
+        assert protected.json()["error"]["code"] == "backend_scoring_unavailable"
+        reply = client.post("/v1/chat/completions", json={
+            "model": "my-model", "messages": [{"role":"user","content":"Hello"}],
+            "pguard": {"policy": "playground-unprotected"},
+        })
         assert reply.json()["choices"][0]["message"]["content"] == "Hello back"
         assert client.put(f"/api/backends/{key}", json={**form, "base_url":"http://localhost:1234/v1", "api_key":None}).status_code == 200
         assert not next(r for r in client.get("/api/backends").json()["backends"] if r["backend_id"] == key)["has_key"]
@@ -111,6 +119,7 @@ def test_responses_connection_forwards_protocol_and_audits_result(monkeypatch, o
         assert "test-response-credential" not in json.dumps(catalog)
         reply = client.post("/v1/responses", json={
             "model": "test", "input": "Hello", "max_output_tokens": 64, "stream": outcome != "json",
+            "pguard": {"policy": "playground-unprotected"},
         })
         expected = {"incomplete": "output_limit", "disconnect": "upstream_disconnected"}.get(outcome, "completed")
         audit = client.get("/api/requests/" + reply.headers["X-Request-ID"]).json()
