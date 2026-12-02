@@ -12,10 +12,19 @@ import { getSessionToken } from "../auth";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "";
 
-export type Protocol = "chat" | "responses";
+export type Protocol = "chat" | "responses" | "anthropic" | "ollama";
+export const protocolNames: Record<Protocol,string> = {chat:"Chat Completions", responses:"Responses", anthropic:"Anthropic Messages", ollama:"Ollama Chat"};
+export type ModelOptions = {
+  timeout?:number; rps?:number; rpm?:number; context_k?:number; max_tokens?:number; streaming?:boolean;
+  thinking?:string; effort?:string; priority?:number; pool_exclude?:boolean; cap_field?:string;
+  proxy?:string|null; session_header?:string; user_agent?:string; connect_retries?:number|null;
+  empty_retries?:number|null; stream_retries?:number|null; retry_ms?:number|null;
+  connect_delay_ms?:number|null; empty_delay_ms?:number|null; stream_delay_ms?:number|null;
+};
 export type ModelForm = {
   label: string; model: string; base_url: string; api_key?: string; make_default: boolean;
   upstream_protocol: Protocol;
+  options?: ModelOptions;
 };
 export type SampleGroup = "all" | "normal" | "privacy" | "comparison";
 export type PlaygroundSample = {
@@ -26,6 +35,12 @@ export type Preferences = {
   default_backend: string; retain_days: number; protocol: Protocol; debug_events: boolean;
   streaming: boolean; default_protection: "basic" | "strict"; sample_on_open: boolean;
   sample_group: SampleGroup; request_page_size: 10 | 20 | 50; max_reply_tokens: number | null;
+  capture_content:boolean; relay_timeout:number|null; connect_retries:number; empty_retries:number;
+  relay_rpm:number; first_output_timeout:number;
+  stream_retries:number; retry_ms:number; pool_enabled:boolean; pinned_fallback:boolean;
+  breaker_threshold:number; cooldown_seconds:number; fallback_attempts:number;
+  request_retries:number; request_retry_ms:number;
+  connect_delay_ms:number|null; empty_delay_ms:number|null; stream_delay_ms:number|null;
 };
 export type ApplicationBinding = {name: string; backend_id: string; policy_id: string};
 export type ApplicationKey = ApplicationBinding & {id: string; model_id: string | null};
@@ -78,10 +93,12 @@ export const api = {
   evaluationCsv: async (id: string) => (await fetchApi("/api/evaluations/" + encodeURIComponent(id) + "/export.csv")).blob(),
   preferences: () => request<Preferences & { api_key_configured: boolean; production: boolean; gateway_max_reply_tokens: number }>("/api/preferences"),
   savePreferences: (prefs: Preferences) => request<Preferences>("/api/preferences", {method:"PUT", body:JSON.stringify(prefs)}),
-  discover: (data: Pick<ModelForm, "base_url" | "api_key"> & {connection_id?: string}) =>
+  discover: (data: Pick<ModelForm, "base_url" | "api_key"> & {connection_id?: string; upstream_protocol?:Protocol; proxy?:string|null}) =>
     request<{models:string[]}>("/api/model-discovery", {method:"POST", body:JSON.stringify(data)}),
   playgroundSamples: () => request<{samples: PlaygroundSample[]}>("/api/playground/samples"),
   applications: () => request<{applications: ApplicationKey[]}>("/api/applications"),
+  modelPool: () => request<{members: Array<{id:string;model:string;priority:number;excluded:boolean;failures:number;cooldown_seconds:number;default:boolean}>}>("/api/model-pool"),
+  recoverModel: (id:string) => request<{id:string}>(`/api/model-pool/${encodeURIComponent(id)}/recover`,{method:"POST"}),
   issueApplication: (data: ApplicationBinding) => request<ApplicationKey & {key: string}>("/api/applications", {
     method: "POST", body: JSON.stringify(data),
   }),
@@ -145,6 +162,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  messages: async (payload:Record<string,unknown>):Promise<PlaygroundResult> => {
+    const body = await request<Record<string,any>>("/v1/messages", {method:"POST", body:JSON.stringify(payload)});
+    return messageResult(body, body.content.map((b:{text:string}) => b.text).join(""));
+  },
   responses: async (payload: Record<string, unknown>): Promise<PlaygroundResult> => {
     const response = await request<Record<string, any>>("/v1/responses", {
       method: "POST",
@@ -153,6 +174,29 @@ export const api = {
     return fromResponse(response);
   },
 };
+
+function messageResult(body:Record<string,any>, text:string): PlaygroundResult {
+  const input=body.usage?.input_tokens ?? 0, output=body.usage?.output_tokens ?? 0;
+  return {id:body.id, model:body.model, object:"chat.completion", pguard:body.pguard,
+    usage:{prompt_tokens:input, completion_tokens:output, total_tokens:input+output},
+    choices:[{index:0,message:{role:"assistant",content:text},finish_reason:body.stop_reason}]};
+}
+
+export async function streamMessages(payload:Record<string,unknown>, onChunk:(text:string)=>void, onRisk:StreamListener) {
+  let body:Record<string,any> = {};
+  let text="";
+  for await (const {event,data} of streamEvents("/v1/messages", payload)) {
+    if (event==="message_start") body=data.message;
+    if (event==="pguard.risk") onRisk(data);
+    if (event==="content_block_delta" && data.delta?.type==="text_delta") {
+      text+=data.delta.text;
+      onChunk(data.delta.text);
+    }
+    if (event==="message_delta") body={...body,...data.delta,usage:data.usage,pguard:data.pguard};
+    if (event==="message_stop" && body.pguard?.request_id) return messageResult(body,text);
+  }
+  throw new ApiError("Incomplete Messages stream",502,"incomplete_stream");
+}
 
 function fromResponse(response: Record<string, any>): PlaygroundResult {
   return {

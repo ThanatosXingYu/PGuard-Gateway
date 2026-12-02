@@ -28,9 +28,9 @@ export function SampleLibrary({
   });
 
   return <>
-    <button type="button" className="button" disabled={disabled} onClick={() => dialog.current?.showModal()}>
+    <button type="button" className="button primary" disabled={disabled} onClick={() => dialog.current?.showModal()}>
       <BookOpen size={15} />{w("测试样本库", "Test library")}
-      {samples.length > 0 && <span className="muted">{samples.length}</span>}
+      {samples.length > 0 && <span>{samples.length}</span>}
     </button>
     <dialog ref={dialog} className="request-dialog sample-library" aria-labelledby="sample-library-title">
       <div className="request-dialog-body stack">
@@ -64,10 +64,6 @@ export function SampleLibrary({
                 <span className="hint">{sample.origin === "local" ? w("本地数据集", "Local dataset") : w("随项目提供", "Bundled copy")}</span>
               </div>
               <p>{sample.text}</p>
-              {sample.historical_privacy_score != null && <small className="sample-evidence">
-                {w("历史输入评分", "Historical input score")} · Qwen3-8B EMA · {(sample.historical_privacy_score * 100).toFixed(2)} / 100<br/>
-                {w("内置规则回放：无保护放行 · 基础放行 · 严格拦截", "Built-in policy replay: off allows · basic allows · strict blocks")}
-              </small>}
               <button type="button" className="button" aria-label={w(`使用样本 ${sampleLabel(sample)}`, `Use sample ${sampleLabel(sample)}`)}
                 onClick={() => { onSelect(sample); dialog.current?.close(); }}>{w("填入提示词", "Use prompt")}</button>
             </article>

@@ -20,16 +20,12 @@ export function GuidePage() {
           "Start your model app, load a model and enable its local server. Note its service address.",
         ),
         w(
-          "打开「模型管理」里的「添加模型」，选择服务接口，填写 Base URL，再点「读取可用模型」并选中模型 ID。工作台会自动使用这条连接的接口。",
-          "In Model management, choose Add a model. Select the service API, enter its base URL and read the available model IDs. Playground uses the API saved with that connection.",
+          "在「模型管理」点「添加模型」。按服务商的说明选择 OpenAI Chat、Responses 或 Anthropic Messages；本机 Ollama 选择 Ollama Chat。填服务地址和密钥，点「读取可用模型」选中 ID，然后保存。",
+          "Open Model management and add a connection. Select OpenAI Chat, Responses, Anthropic Messages or Ollama Chat according to your provider. Enter the address and key, read the model IDs, choose one and save.",
         ),
         w(
           "使用云端服务时，在同一张表单填写服务商提供的 HTTPS 接口地址和 API Key。如果无法读取列表，可以手动填写服务商公布的模型 ID。",
           "For a cloud model, use the same form with the provider's HTTPS API address and API key. If discovery is unavailable, enter the provider's published model ID.",
-        ),
-        w(
-          "在编辑页点「测试连通性」，可以看到读取服务模型列表的往返耗时。保存后，在模型卡片点「测试回复」，网关会发送一条要求只回复 ok 的消息。",
-          "Choose Test connectivity in the editor to measure the round trip for the model list. After saving, select Test reply on the model card to send a message asking for just ok.",
         ),
       ],
       links: [
@@ -40,6 +36,16 @@ export function GuidePage() {
         "读不到列表？核对模型软件里的端口和地址末尾的 /v1。还没有安装模型软件，可以先走下面的演示。",
         "No models listed? Check the port and the /v1 suffix against your model app. You can try the built-in demo before installing anything.",
       ),
+    },
+    {
+      id:"test", icon:CheckCircle2, title:w("测试连通性与回复","Test connectivity and replies"),
+      steps:[
+        w("在模型编辑页点「测试连通性」。看到往返耗时时，说明服务已响应；再确认列表里有你填写的模型 ID。", "Select Test connectivity in the editor. Check the round-trip time and whether the catalog contains your model ID."),
+        w("保存后在卡片上点「测试回复」。模型应只回复 ok。点「查看请求记录」可以查看这次请求使用的模型和耗时。", "Save the connection and select Test reply. Look for ok, then open the request record to check its model and duration."),
+        w("接入评分模型时，展开「模型能力」，点「验证评分能力」，核对输入评分、输出评分和中断结果。", "For scoring models, open Model capabilities, run Verify scoring capabilities and inspect all three probes."),
+      ],
+      links:[[w("测试我的模型","Test my model"),"/backends"]],
+      help:w("服务列表可达但回复失败时，先核对接口类型、模型 ID 与密钥权限。", "If discovery succeeds but a reply fails, check the protocol, model ID and key permissions."),
     },
     {
       id: "try",
@@ -74,8 +80,8 @@ export function GuidePage() {
           "Open Protection policies, choose a policy and copy it. Name the copy to keep the original available.",
         ),
         w(
-          "展开一条规则。先选检查问题还是回答，再选风险类别。第一次可以用「标记」记录命中，观察效果后再改成「终止」。",
-          "Expand a rule. Choose questions or replies and the category to check. Start with Flag to record hits. Use Terminate when ready to stop matching requests.",
+          "展开一条规则，选输入或回答、风险类别和阈值。把鼠标移到「触发后怎么办」旁的问号上可以比较全部动作。初次试用选「标记」，核对命中后再决定是否「终止」。",
+          "Expand a rule and choose the stage, category and threshold. Hover over the question mark beside What happens next to compare actions. Start with Flag and inspect hits before choosing Terminate.",
         ),
         w(
           "例如设为 85 分：拖动试算到 85 分会放行，到 86 分才触发。降低分数会更容易命中，也可能误拦正常内容。",
@@ -98,8 +104,8 @@ export function GuidePage() {
       title: w("找到这次请求的处理结果", "Find the outcome of your request"),
       steps: [
         w(
-          "收到回答后，点击回答下方的「查看本次请求记录」。系统会打开这条记录，显示模型、策略、处理结果和耗时。以后也可以在「请求审计」按请求编号搜索。",
-          "After the reply, select View this request in audit. The record shows the model, policy, outcome and elapsed time. You can also search by request ID later.",
+          "要回看正文，先在「系统设置 → 请求审计」开启「保存新请求的输入和实际输出」。运行一次后点「查看本次请求记录」，核对原始输入、实际发送的回答和最终处置。",
+          "To review transcripts, enable capture for new requests in Settings under Request audit. Run a request and open its record to compare the input, delivered reply and final decision.",
         ),
         w(
           "需要改变以后使用的模型时，进入「系统设置」选择默认模型并保存。要比较多条样本的检出情况时，再打开「安全评测」。",

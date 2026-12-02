@@ -83,6 +83,27 @@ npm --prefix frontend run build
 python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --workers 1
 ```
 
+## Relay settings
+
+Configure upstream format, proxy, request headers, output cap, request rates and
+retry overrides in **Model management → Edit connection → Advanced model settings**.
+The gateway forwards its request ID as the configured session header by default.
+Supply `X-PGuard-Session-ID` for a stable conversation identifier.
+The context budget uses UTF-8 bytes as a conservative input bound. Ollama also
+receives `num_ctx` in tokens. Production proxy destinations require explicit
+approval in the deployment allowlist.
+
+**Settings → Relay and recovery** controls the gateway rate limit, time to first
+output, total timeout, retry counts and intervals. The fallback pool tries the
+selected model first, followed by eligible connections in descending priority.
+Application keys retain their server-side model binding. Cooldown state survives
+restarts. Use **Recover now** to make the next request eligible immediately.
+Once a request has delivered content, the client controls whether to run it again.
+
+Enable **Keep input and delivered output for new requests** to make text
+available in administrator request details. Existing rows retain their original
+capture state. List responses and application-key status lookups omit transcripts.
+
 ## Scoring and delivery contract
 
 `native_sglang_pguard` must point to a service that emits PGuard

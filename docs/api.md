@@ -6,6 +6,13 @@ PGuard Gateway exposes OpenAI-compatible inference endpoints and a management AP
 
 `GET /v1/models` lists the model bound to the calling application key.
 
+`POST /v1/messages` accepts the Anthropic Messages text format, including
+`system`, `messages`, `max_tokens` and `stream`. Supply the gateway credential in
+`x-api-key` or a Bearer header. A streamed response emits `message_start`,
+text content-block events, `message_delta` and `message_stop`. Model connections
+support OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and
+Ollama Chat. The local Ollama adapter uses `/api/tags` and `/api/chat`.
+
 `POST /v1/chat/completions` accepts standard chat fields plus the optional `pguard`
 object. Administrator sessions can select a backend and policy. Application keys
 use server-owned bindings and reject routing overrides. Streaming uses standard chat chunks and optional
@@ -40,6 +47,8 @@ DELETE /api/applications/{id}
 GET    /api/playground/sample
 GET    /api/playground/samples
 GET    /api/backends
+GET    /api/model-pool
+POST   /api/model-pool/{id}/recover
 POST   /api/model-discovery
 POST   /api/backends
 PUT    /api/backends/{id}

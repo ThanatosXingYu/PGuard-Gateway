@@ -21,8 +21,19 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
     sample_group: initial.sample_group,
     request_page_size: initial.request_page_size,
     max_reply_tokens: initial.max_reply_tokens,
+    capture_content:initial.capture_content, relay_timeout:initial.relay_timeout,
+    relay_rpm:initial.relay_rpm,first_output_timeout:initial.first_output_timeout,
+    connect_retries:initial.connect_retries, empty_retries:initial.empty_retries, stream_retries:initial.stream_retries,
+    retry_ms:initial.retry_ms, pool_enabled:initial.pool_enabled, pinned_fallback:initial.pinned_fallback,
+    breaker_threshold:initial.breaker_threshold,cooldown_seconds:initial.cooldown_seconds,
+    fallback_attempts:initial.fallback_attempts,
+    request_retries:initial.request_retries, request_retry_ms:initial.request_retry_ms,
+    connect_delay_ms:initial.connect_delay_ms, empty_delay_ms:initial.empty_delay_ms, stream_delay_ms:initial.stream_delay_ms,
   });
   const query = useQueryClient();
+  const pool = useQuery({queryKey:["model-pool"],queryFn:api.modelPool, enabled:draft.pool_enabled,
+    refetchInterval:draft.pool_enabled ? 5000 : false});
+  const recover = useMutation({mutationFn:api.recoverModel,onSuccess:()=>query.invalidateQueries({queryKey:["model-pool"]})});
   const save = useMutation({
     mutationFn: api.savePreferences,
     onSuccess: async () => {
@@ -100,6 +111,8 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
       </fieldset>
       <fieldset disabled={save.isPending}>
         <legend>{w("请求审计", "Request audit")}</legend>
+        <label className="inline-check"><input type="checkbox" checked={draft.capture_content}
+          onChange={e=>update({capture_content:e.target.checked})}/>{w("保存新请求的输入和实际输出","Keep input and delivered output for new requests")}</label>
         <div className="settings-fields">
           <label>
             {w("请求记录保留天数", "Days to keep request history")}
@@ -114,6 +127,45 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
           </label>
         </div>
         <small>{w("下一次写入审计记录时清理超期记录。", "Expired records are removed on the next audit write.")}</small>
+      </fieldset>
+      <fieldset disabled={save.isPending}>
+        <legend>{w("中转与故障恢复","Relay and recovery")}</legend>
+        <div className="settings-fields">
+          <label>{w("请求总时限（秒）","Total request timeout (s)")}<input type="number" min="1" max="3600"
+            placeholder={w("部署默认值","Deployment default")} value={draft.relay_timeout??""} onChange={e=>update({relay_timeout:e.target.value?Number(e.target.value):null})}/></label>
+          {([
+            ["relay_rpm",w("全网关每分钟请求上限（0 为不限）","Gateway requests/min (0 = unlimited)"),0,600000],
+            ["first_output_timeout",w("首段输出时限（秒，0 跟随总时限）","First output timeout (s, 0 = total timeout)"),0,3600],
+            ["connect_retries",w("连接重试次数","Connection retries"),0,5],["empty_retries",w("空回复重试次数","Empty reply retries"),0,5],
+            ["stream_retries",w("首段前断流重试次数","Pre-output retries"),0,5],["retry_ms",w("重试间隔（毫秒）","Retry delay (ms)"),0,60000],
+            ["breaker_threshold",w("连续失败多少次后冷却","Failures before cooldown"),1,50],
+            ["cooldown_seconds",w("冷却时间（秒）","Cooldown (s)"),1,3600],
+            ["fallback_attempts",w("最多切换模型次数","Maximum fallback attempts"),0,8],
+            ["request_retries",w("整次请求重试次数（发送前）","Whole-request retries before delivery"),0,3],
+            ["request_retry_ms",w("整次请求重试间隔（毫秒）","Whole-request delay (ms)"),0,60000],
+          ] as const).map(([key,label,min,max])=><label key={key}>{label}<input type="number" required min={min} max={max}
+            value={draft[key]} onChange={e=>update({[key]:Number(e.target.value)})}/></label>)}
+        </div>
+        <label className="inline-check"><input type="checkbox" checked={draft.pool_enabled} onChange={e=>update({pool_enabled:e.target.checked})}/>{w("故障时使用备用模型池","Enable fallback pool")}</label>
+        <details className="advanced"><summary>{w("按故障类型设置重试间隔","Retry intervals by failure type")}</summary>
+          {([["connect_delay_ms",w("连接失败（毫秒）","Connect failure (ms)")],
+             ["empty_delay_ms",w("空回复（毫秒）","Empty reply (ms)")],
+             ["stream_delay_ms",w("首段前断流（毫秒）","Pre-output interruption (ms)")]] as const)
+            .map(([key,label])=><label key={key}>{label}<input type="number" min={0} max={60000} placeholder={String(draft.retry_ms)}
+              value={draft[key]??""} onChange={e=>update({[key]:e.target.value===""?null:Number(e.target.value)})}/></label>)}
+        </details>
+        <label className="inline-check"><input type="checkbox" checked={draft.pinned_fallback} disabled={!draft.pool_enabled}
+          onChange={e=>update({pinned_fallback:e.target.checked})}/>{w("手动指定的模型也允许切换","Allow fallback for explicitly selected models")}</label>
+        {draft.pool_enabled && <div className="pool-members">
+          <h3>{w("备用模型顺序","Fallback order")}</h3>
+          {pool.data?.members.map(item=><div key={item.id} className="settings-key-row">
+            <div><strong>{item.model}</strong><small>{item.excluded ? w("已排除","Excluded") : item.default ? w("默认模型","Default model") : `${w("优先级","Priority")} ${item.priority}`}
+              {item.cooldown_seconds > 0 ? ` · ${w("冷却","Cooldown")} ${item.cooldown_seconds}s` : item.failures>0 ? ` · ${w("连续失败","Failures")} ${item.failures}` : ""}</small></div>
+            {(item.failures>0 || item.cooldown_seconds>0) && <button type="button" className="button" onClick={()=>recover.mutate(item.id)} disabled={recover.isPending}>{w("恢复尝试","Recover now")}</button>}
+          </div>)}
+          {pool.data?.members.length===0 && <small>{w("请先在模型管理添加连接。","Add a model connection first.")}</small>}
+          {(pool.isError || recover.isError) && <p role="alert">{w("模型池操作失败。","Pool operation failed.")}</p>}
+        </div>}
       </fieldset>
       <footer className="form-actions">
         <span role="status">

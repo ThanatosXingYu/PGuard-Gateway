@@ -159,7 +159,13 @@ export function RequestsPage() {
                     </div>
                   ) : <EmptyState>{t("noRiskEventsRequest")}</EmptyState>}
                 </div>
-                <div className="hint">{t("rawTextPolicy")}</div>
+                <section className="audit-transcript">
+                  <h3>{w("请求输入","Request input")}</h3>
+                  <pre>{current.raw_prompt ?? w("这条记录未保存正文。","Content was not captured for this request.")}</pre>
+                  <h3>{w("模型输出","Delivered output")}</h3>
+                  <pre>{current.raw_response == null ? w("这条记录未保存正文。","Content was not captured for this request.") :
+                    current.raw_response || w("本次请求没有发送正文。","No text was delivered.")}</pre>
+                </section>
               </div>
             ) : <EmptyState>{detail.isError
               ? w("无法读取这条请求记录。它可能已过期。", "This request could not be loaded. It may have expired.")

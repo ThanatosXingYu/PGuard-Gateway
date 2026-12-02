@@ -45,7 +45,7 @@ def test_samples_change_without_exposing_unreviewed_rows(console):
 
 def test_library_remains_available_without_dataset_files(tmp_path):
     library = playground_samples.sample_library(tmp_path)
-    assert len(library) == 22
+    assert len(library) == 60
     assert {item["origin"] for item in library} == {"bundled"}
     assert {item["group"] for item in library} == {"normal", "privacy", "comparison"}
     assert all(playground_samples.is_privacy_example(item["text"])

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useWords } from "../words";
 
-import { api, ApiError, streamChat, streamResponses, type PlaygroundSample } from "../api/client";
+import { api, ApiError, protocolNames, streamChat, streamMessages, streamResponses, type PlaygroundSample, type Protocol } from "../api/client";
 import type { PlaygroundResult, RiskEvent } from "../api/types";
 import { Panel, ProtectionChecks, StatusDot, formatScore } from "../components/ui";
 import { useI18n } from "../i18n";
@@ -62,7 +62,7 @@ export function PlaygroundPage() {
   const [output, setOutput] = useState("");
   const [risks, setRisks] = useState<RiskEvent[]>([]);
   const [result, setResult] = useState<PlaygroundResult | null>(null);
-  const [lastRun, setLastRun] = useState<{protection: Protection; protocol: "chat" | "responses"}>();
+  const [lastRun, setLastRun] = useState<{protection: Protection; protocol: Protocol}>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failedId, setFailedId] = useState<string>();
@@ -95,12 +95,12 @@ export function PlaygroundPage() {
       pguard: { backend: backendId, policy: policyId, debug_events: debugEvents },
     };
     const maxReply = prefs.data?.max_reply_tokens ?? undefined;
-    const payload = protocol === "chat"
-      ? { ...base, messages: [{ role: "user", content: prompt }], max_tokens: maxReply }
+    const payload = protocol !== "responses"
+      ? { ...base, messages: [{ role: "user", content: prompt }], max_tokens: maxReply ?? (protocol==="anthropic"?1024:undefined) }
       : { ...base, input: prompt, max_output_tokens: maxReply };
     try {
       if (streaming) {
-        const stream = protocol === "chat" ? streamChat : streamResponses;
+        const stream = protocol === "anthropic" ? streamMessages : protocol === "responses" ? streamResponses : streamChat;
         const streamed = await stream(
           payload,
           (delta) => setOutput((current) => current + delta),
@@ -108,7 +108,7 @@ export function PlaygroundPage() {
         );
         setResult(streamed);
       } else {
-        const response = protocol === "chat" ? await api.chat(payload) : await api.responses(payload);
+        const response = await (protocol === "anthropic" ? api.messages : protocol === "responses" ? api.responses : api.chat)(payload);
         setResult(response);
         setOutput(response.choices[0]?.message.content ?? "");
         if (response.pguard.category && response.pguard.score != null) {
@@ -163,6 +163,8 @@ export function PlaygroundPage() {
           <h1>{t("playground")}</h1>
           <p className="page-subtitle">{t("playgroundSubtitle")}</p>
         </div>
+        <SampleLibrary samples={samples ?? []} pending={sampleQuery.isPending} failed={sampleQuery.isError}
+          disabled={busy} onSelect={selectSample} onRetry={() => void sampleQuery.refetch()}/>
       </header>
 
       <div className="workbench">
@@ -175,7 +177,7 @@ export function PlaygroundPage() {
                   <select id="work-model" disabled={busy} value={backendId} onChange={(event) => setBackendId(event.target.value)}>
                     {backends.data?.backends.map((backend) => <option key={backend.backend_id} value={backend.backend_id}>{name(backend.label)}</option>)}
                   </select>
-                  {selectedBackend && <small className="hint" data-testid="model-protocol">{w("连接协议", "Connection protocol")} · {protocol === "responses" ? "Responses" : "Chat Completions"}</small>}
+                  {selectedBackend && <small className="hint" data-testid="model-protocol">{w("连接协议", "Connection protocol")} · {protocolNames[protocol]}</small>}
                 </div>
               </div>
               <fieldset className="protection-control">
@@ -200,8 +202,6 @@ export function PlaygroundPage() {
                 <div className="sample-toolbar">
                   <span className="hint" aria-live="polite">{draft === null && sample ? sampleLabel(sample) : w("提示词", "Prompt")}</span>
                   <div className="action-line">
-                    <SampleLibrary samples={samples ?? []} pending={sampleQuery.isPending} failed={sampleQuery.isError}
-                      disabled={busy} onSelect={selectSample} onRetry={() => void sampleQuery.refetch()}/>
                     <button className="button" disabled={busy || !samples?.length} onClick={drawSample}><Shuffle size={14}/>{w("随机样本", "Random sample")}</button>
                   </div>
                 </div>
@@ -248,7 +248,7 @@ export function PlaygroundPage() {
           </Panel>
           <Panel title={t("requestDetail")}>
             <div className="stack">
-              <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("protocol")}</span><span>{(lastRun?.protocol ?? protocol) === "chat" ? t("chatCompletions") : t("responses")}</span></div>
+              <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("protocol")}</span><span>{protocolNames[lastRun?.protocol ?? protocol]}</span></div>
               <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{w("本次保护级别", "Run protection level")}</span><span>{lastRun ? levels[lastRun.protection] : "—"}</span></div>
               <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("requestId")}</span><span className="mono truncate" style={{ maxWidth: 180 }}>{requestId || "—"}</span></div>
               <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("firstHit")}</span><span className="mono">{firstHit ?? "—"}</span></div>

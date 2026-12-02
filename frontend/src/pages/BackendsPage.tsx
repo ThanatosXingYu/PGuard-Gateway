@@ -16,7 +16,8 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, ApiError, type Protocol } from "../api/client";
+import { api, ApiError, protocolNames, type Protocol, type ModelOptions } from "../api/client";
+import { ProfileOptions } from "../components/ProfileOptions";
 import type { BackendHealth } from "../api/types";
 import { useWords } from "../words";
 import "./models.css";
@@ -52,7 +53,7 @@ function ModelActions({ row, children }: { row: BackendHealth; children: ReactNo
       const start = performance.now();
       const base = { model: row.model ?? row.backend_id, pguard: { backend: row.backend_id }, stream: false };
       const prompt = "Reply with only the lowercase word ok.";
-      const result = row.upstream_protocol === "responses"
+      const result = row.upstream_protocol === "anthropic" ? await api.messages({...base,messages:[{role:"user",content:prompt}],max_tokens:64}) : row.upstream_protocol === "responses"
         ? await api.responses({ ...base, input: prompt, max_output_tokens: 64 })
         : await api.chat({ ...base, messages: [{ role: "user", content: prompt }], max_tokens: 64 });
       const text = result.choices[0]?.message.content?.trim() ?? "";
@@ -98,12 +99,15 @@ function ModelEditor({
   const [label, setLabel] = useState(initial?.label || "");
   const [address, setAddress] = useState(initial?.base_url ?? "");
   const [upstreamProtocol, setUpstreamProtocol] = useState<Protocol>(initial?.upstream_protocol ?? "chat");
+  const [options,setOptions] = useState<ModelOptions>(initial?.options ?? {});
   const [model, setModel] = useState(initial?.model || "");
+  const [modelSearch,setModelSearch] = useState("");
   const [key, setKey] = useState("");
   const [clearKey, setClearKey] = useState(false);
   const [makeDefault, setDefault] = useState(false);
   const readCatalog = () => api.discover({
     base_url: address.trim(), api_key: clearKey ? "" : key || undefined, connection_id: initial?.backend_id,
+    upstream_protocol: upstreamProtocol, proxy: options.proxy,
   });
   const latency = useMutation({
     mutationFn: async () => {
@@ -127,6 +131,7 @@ function ModelEditor({
         api_key: clearKey ? "" : key || undefined,
         make_default: makeDefault,
         upstream_protocol: upstreamProtocol,
+        options,
       }),
     onSuccess: ({ id }) => onSaved(id),
   });
@@ -149,6 +154,8 @@ function ModelEditor({
             <select value={upstreamProtocol} onChange={(event) => { setUpstreamProtocol(event.target.value as Protocol); latency.reset(); }}>
               <option value="chat">OpenAI Chat Completions</option>
               <option value="responses">OpenAI Responses</option>
+              <option value="anthropic">Anthropic Messages</option>
+              <option value="ollama">Ollama Chat</option>
             </select>
           </label>
           <label>
@@ -226,8 +233,10 @@ function ModelEditor({
             </p>
           )}
           {discovery.data && (
-            <label>
-              {w("从返回的列表中选择", "Choose from the returned list")}
+            <div className="stack">
+              <input type="search" aria-label={w("筛选模型 ID","Filter model IDs")} placeholder={w("筛选模型 ID","Filter model IDs")}
+                value={modelSearch} onChange={e=>setModelSearch(e.target.value)}/>
+              <label>{w("从返回的列表中选择", "Choose from the returned list")}
               <select
                 value={discovery.data.models.includes(model) ? model : ""}
                 onChange={(e) => { setModel(e.target.value); latency.reset(); }}
@@ -237,11 +246,12 @@ function ModelEditor({
                     ? w("选择模型名称", "Select a model")
                     : w("服务中还没有模型", "No models available")}
                 </option>
-                {discovery.data.models.map((id) => (
+                {discovery.data.models.filter(id=>id.toLowerCase().includes(modelSearch.trim().toLowerCase())).map((id) => (
                   <option key={id}>{id}</option>
                 ))}
               </select>
-            </label>
+              </label>
+            </div>
           )}
           <label>
             {w("显示名称（选填）", "Display name (optional)")}
@@ -256,6 +266,7 @@ function ModelEditor({
             <input type="checkbox" checked={makeDefault} onChange={(e) => setDefault(e.target.checked)} />
             {w("设为默认模型", "Use as default model")}
           </label>
+          <ProfileOptions value={options} protocol={upstreamProtocol} change={next=>{setOptions(next);latency.reset();}}/>
         </fieldset>
         {latency.data && <p role="status" className="model-draft-result">
           {w("服务可达", "Service reachable")} · {w("模型列表往返耗时", "Model catalog round trip")} {latency.data.ms} ms
@@ -377,7 +388,7 @@ export function BackendsPage() {
               <div className="connection-info">
                 <h2>{name(row.label)}</h2>
                 <div className="profile-meta">
-                  <span className="profile-protocol"><Cpu size={13}/>{row.upstream_protocol === "responses" ? "Responses" : "Chat Completions"}</span>
+                  <span className="profile-protocol"><Cpu size={13}/>{protocolNames[row.upstream_protocol??"chat"]}</span>
                   {tested.checked_at && <span className={`profile-health health-${tested.status}`}><i/>{tested.status === "ok" ? w("服务可达", "Reachable") : w("需检查", "Needs attention")}</span>}
                 </div>
                 <dl className="profile-properties">

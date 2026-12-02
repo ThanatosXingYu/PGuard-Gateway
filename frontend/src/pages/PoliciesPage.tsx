@@ -16,6 +16,7 @@ import { api } from "../api/client";
 import type { PolicyDocument, PolicyRule } from "../api/types";
 import { useI18n } from "../i18n";
 import { useWords } from "../words";
+import { FieldHelp } from "../components/FieldHelp";
 
 const actions = ["flag", "review", "terminate", "replace", "pass", "escalate"];
 function nextId(prefix: string) {
@@ -46,7 +47,7 @@ function RuleForm({
       "Continue the reply and mark the request for review.",
     ),
     escalate: w("继续回答，并把请求标记为需要升级处理。", "Continue the reply and mark it for escalation."),
-    terminate: w("立即停止本次回答。", "Stop this reply immediately."),
+    terminate: w("输入阶段命中时，用户收不到模型正文。生成阶段命中时，停止后续输出，已发送的片段仍然可见。", "A hit on the prompt prevents a reply. A hit during generation stops further output. Earlier fragments remain visible."),
     replace: w(
       "停止继续生成，改为发送你填写的提示。",
       "Stop generation and send the message you enter below.",
@@ -89,16 +90,20 @@ function RuleForm({
             onChange={(e) => update({ threshold: Math.min(100, Math.max(0, Number(e.target.value))) / 100 })}
           />
         </label>
-        <label>
-          {w("触发后怎么办", "What happens next")}
-          <select value={rule.action} onChange={(e) => update({ action: e.target.value })}>
+        <div className="rule-action-field">
+          <span><label htmlFor={"action-"+rule.id}>{w("触发后怎么办", "What happens next")}</label>
+            <FieldHelp label={w("查看处置动作的区别","Compare rule actions")}>
+              {actions.map(a=><span key={a}><strong>{value(a)}</strong> · {explanations[a]}</span>)}
+            </FieldHelp>
+          </span>
+          <select id={"action-"+rule.id} value={rule.action} onChange={(e) => update({ action: e.target.value })}>
             {(actions.includes(rule.action) ? actions : [...actions, rule.action]).map((a) => (
               <option key={a} value={a}>
                 {value(a)}
               </option>
             ))}
           </select>
-        </label>
+        </div>
       </div>
       <p className="rule-help">{explanations[rule.action]}</p>
       {["replace", "terminate"].includes(rule.action) && (

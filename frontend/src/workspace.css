@@ -629,3 +629,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.rule-action-field {display:grid;gap:5px;min-width:0;align-content:start}
+.rule-action-field>span {display:flex;align-items:center;gap:6px}
+.field-help {position:relative;display:inline-flex;align-items:center}
+.field-help-trigger {display:inline-flex;align-items:center;border:0;background:transparent;color:#386659;padding:2px}
+.field-help-popup {position:absolute;z-index:8;top:100%;right:-45px;width:min(290px,72vw);display:grid;gap:7px;padding:12px;background:#20342e;color:white;border-radius:5px;font-size:13px;line-height:1.5}
+.audit-transcript {display:grid;gap:8px}
+.audit-transcript pre {white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:#f1f5f3;border-radius:5px;max-height:280px;overflow:auto;font-size:13px}
