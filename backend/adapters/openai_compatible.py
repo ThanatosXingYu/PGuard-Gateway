@@ -148,6 +148,24 @@ class OpenAICompatibleBackend:
     def _endpoint(self, path: str) -> str:
         return self.egress.check(self.base_url) + path
 
+    @staticmethod
+    async def _raise_provider_status(response: httpx.Response) -> None:
+        if not response.is_error:
+            return
+        await response.aread()
+        try:
+            provider = response.json()
+            code = str(provider.get("code") or provider.get("error", {}).get("code") or "")
+        except (ValueError, TypeError):
+            code = ""
+        if response.status_code == 403 and code.upper() == "INSUFFICIENT_BALANCE":
+            raise GatewayError("Provider account has insufficient balance", 502, "provider_insufficient_balance")
+        if response.status_code == 429:
+            raise GatewayError("Provider rate limit reached", 429, "provider_rate_limit")
+        if response.status_code in {401, 403}:
+            raise GatewayError("Provider rejected the credential", 502, "provider_unauthorized")
+        raise GatewayError("Provider request failed", 502, "provider_error")
+
     @property
     def headers(self) -> dict[str, str]:
         headers = {"Accept": "text/event-stream", "Content-Type": "application/json", "Accept-Encoding": "identity"}
@@ -407,7 +425,7 @@ class OpenAICompatibleBackend:
         limit = max(1048576, (request.max_output_bytes or 262144) * 16)
         async with self.client() as client:
             async with client.stream("POST", self._endpoint("/responses"), headers=self.request_headers(request), json=payload) as response:
-                response.raise_for_status()
+                await self._raise_provider_status(response)
                 if request.stream:
                     async for event in self._responses_stream(request, response, limit):
                         yield event

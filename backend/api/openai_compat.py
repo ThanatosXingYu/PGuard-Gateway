@@ -300,20 +300,7 @@ async def serve(request, normalized, policy, principal):
             if isinstance(exc, GatewayError):
                 error = exc
             elif isinstance(exc, httpx.HTTPStatusError):
-                await exc.response.aread()
-                try:
-                    provider = exc.response.json()
-                    provider_code = str(provider.get("code") or provider.get("error", {}).get("code") or "")
-                except (ValueError, TypeError):
-                    provider_code = ""
-                if exc.response.status_code == 403 and provider_code.upper() == "INSUFFICIENT_BALANCE":
-                    error = GatewayError("Provider account has insufficient balance", 502, "provider_insufficient_balance")
-                elif exc.response.status_code == 429:
-                    error = GatewayError("Provider rate limit reached", 429, "provider_rate_limit")
-                elif exc.response.status_code in {401, 403}:
-                    error = GatewayError("Provider rejected the credential", 502, "provider_unauthorized")
-                else:
-                    error = GatewayError("Provider request failed", 502, "provider_error")
+                error = GatewayError("Provider request failed", 502, "provider_error")
             elif isinstance(exc, (TimeoutError, httpx.TimeoutException)):
                 error = GatewayError("Model exceeded its time limit", 504, "upstream_timeout")
             elif isinstance(exc, (httpx.RemoteProtocolError, httpx.ReadError)):
