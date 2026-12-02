@@ -140,7 +140,12 @@ export function PlaygroundPage() {
   const requestId = result?.pguard.request_id ?? failedId ?? "";
   const width = Math.min(100, (latest?.score ?? 0) * 100);
   const outcome = summary?.status === "output_limit"
-    ? w("已达到答复长度上限。", "The reply reached its output limit.")
+    ? output
+      ? w("已达到答复长度上限。", "The reply reached its output limit.")
+      : w(
+          "模型在生成正文前用完了答复额度，请到「系统设置」提高答复长度上限后重试。",
+          "The model used its output allowance before producing visible text. Increase the reply limit in Settings and try again.",
+        )
     : summary?.status === "protection_failed"
     ? w("保护检查失败，网关已停止发送回答。", "Protection could not be verified. Output was stopped.")
     : summary?.action === "terminate"

@@ -48,7 +48,7 @@ class LimitSettings(BaseModel):
     evaluation_max_samples: int = Field(default=5000, ge=1)
     inference_concurrency: int = Field(default=8, ge=1)
     evaluation_concurrency: int = Field(default=1, ge=1)
-    max_output_tokens: int = Field(default=2048, ge=1, le=131072)
+    max_output_tokens: int = Field(default=16384, ge=1, le=131072)
     max_output_bytes: int = Field(default=262144, ge=1024)
 
 

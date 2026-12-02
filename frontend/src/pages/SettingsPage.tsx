@@ -295,7 +295,7 @@ export function SettingsPage() {
     <div className="page narrow">
       <h1>{w("系统设置", "Settings")}</h1>
       {prefs.data && models.data ? (
-        <Defaults initial={prefs.data} models={models.data.backends} gatewayMax={prefs.data.gateway_max_reply_tokens ?? 2048} />
+        <Defaults initial={prefs.data} models={models.data.backends} gatewayMax={prefs.data.gateway_max_reply_tokens ?? 16384} />
       ) : (
         <p role="status">
           {prefs.isError || models.isError

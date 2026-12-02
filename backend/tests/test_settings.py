@@ -36,6 +36,12 @@ def test_optional_backends_are_not_enabled_without_urls(monkeypatch) -> None:
     assert set(backends) == {"mock-native"}
 
 
+def test_default_output_limit_supports_reasoning_models() -> None:
+    settings = load_settings()
+
+    assert settings.limits.max_output_tokens >= 16384
+
+
 def test_dotenv_file_is_loaded_without_overriding_process_environment(tmp_path, monkeypatch) -> None:
     from app import settings as settings_module
 

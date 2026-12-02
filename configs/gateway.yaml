@@ -33,5 +33,5 @@ limits:
   evaluation_max_samples: 5000
   inference_concurrency: 8
   evaluation_concurrency: 1
-  max_output_tokens: 2048
+  max_output_tokens: 16384
   max_output_bytes: 262144
