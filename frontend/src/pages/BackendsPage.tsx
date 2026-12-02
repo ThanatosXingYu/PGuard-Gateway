@@ -40,6 +40,12 @@ function problem(code: string | undefined, w: ReturnType<typeof useWords>["w"]) 
       "请填写服务的接口根地址，通常以 /v1 结尾。",
       "Check the API base address. It typically ends in /v1.",
     );
+  if (code === "provider_insufficient_balance")
+    return w("模型服务账户余额不足，请充值或切换其他模型。", "The model account has insufficient balance. Top up or use another model.");
+  if (code === "provider_unauthorized")
+    return w("模型服务拒绝了凭据，请更新服务商密钥。", "The model provider rejected the credential. Update its key.");
+  if (code === "provider_rate_limit" || code === "model_rate_limit")
+    return w("模型已达到请求频率限制，请稍后重试。", "The model reached its request rate limit. Retry later.");
   return w(
     "请确认模型服务已启动，并核对地址、端口和密钥。",
     "Check that the model server is running and verify the address, port and key.",
@@ -69,7 +75,10 @@ function ModelActions({ row, children }: { row: BackendHealth; children: ReactNo
       {!reply.data.matched && reply.data.text && <q>{reply.data.text.slice(0, 120)}</q>}
       <Link to={"/requests?id=" + encodeURIComponent(reply.data.requestId)}>{w("查看请求记录", "View request")}</Link>
     </div>}
-    {reply.isError && <p role="alert" className="profile-test-result bad-text">{w("回复测试失败，请检查连接配置。", "Reply test failed. Check the connection settings.")}</p>}
+    {reply.isError && <p role="alert" className="profile-test-result bad-text">
+      {reply.error instanceof ApiError ? problem(reply.error.code, w) :
+        w("回复测试失败，请检查连接配置。", "Reply test failed. Check the connection settings.")}
+    </p>}
     <div className="action-line profile-actions">
       <button type="button" className="button" disabled={reply.isPending} onClick={() => reply.mutate()}>
         {reply.isPending ? <Loader2 className="spin" size={14}/> : <Send size={14}/>}

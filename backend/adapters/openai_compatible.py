@@ -518,6 +518,19 @@ class OpenAICompatibleBackend:
                 checked_at=datetime.now(timezone.utc).isoformat(),
             )
         except Exception as exc:
+            detail = (
+                f"http_{exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError)
+                else "model_missing" if isinstance(exc, ValueError) and str(exc) == "model_missing"
+                else type(exc).__name__
+            )
+            if isinstance(exc, httpx.HTTPStatusError):
+                try:
+                    provider = exc.response.json()
+                    provider_code = str(provider.get("code") or provider.get("error", {}).get("code") or "")
+                    if exc.response.status_code == 403 and provider_code.upper() == "INSUFFICIENT_BALANCE":
+                        detail = "provider_insufficient_balance"
+                except (ValueError, TypeError):
+                    pass
             return BackendHealth(
                 backend_id=self.backend_id,
                 label=str(self.config.get("label", self.backend_id)),
@@ -530,9 +543,7 @@ class OpenAICompatibleBackend:
                 native_streaming=self.native,
                 interrupt_policy=False,
                 capabilities=capabilities,
-                detail=(f"http_{exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError)
-                        else "model_missing" if isinstance(exc, ValueError) and str(exc) == "model_missing"
-                        else type(exc).__name__),
+                detail=detail,
                 checked_at=datetime.now(timezone.utc).isoformat(),
             )
 
