@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -21,10 +20,12 @@ from api.openai_compat import router as openai_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.runtime = GatewayRuntime()
+    runtime = GatewayRuntime()
+    runtime_dir = runtime.settings.resolve(runtime.settings.data.runtime_dir)
+    app.state.runtime = runtime
     app.state.auth = AuthManager(
-        app.state.runtime.production,
-        app.state.runtime.resolve_runtime_path(Path("auth-sessions.json")),
+        runtime.production,
+        runtime_dir / "auth-sessions.json",
     )
     yield
 
