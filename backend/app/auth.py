@@ -2,14 +2,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+import json
 import os
 import secrets
+from pathlib import Path
+from threading import RLock
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from .applications import IssuedBinding
+from .local_state import save_json
 
 
 class LoginRequest(BaseModel):
@@ -23,13 +28,51 @@ class UserSession(BaseModel):
 
 
 class AuthManager:
-    def __init__(self, production: bool = False) -> None:
+    def __init__(self, production: bool = False, session_path: Path | None = None) -> None:
         self.username = os.getenv("PGUARD_AUTH_USERNAME", "PGuard")
         self.password = os.getenv("PGUARD_AUTH_PASSWORD", "123456")
         if production and (len(self.password) < 16 or self.password == self.username):
             raise ValueError("Production requires PGUARD_AUTH_PASSWORD with at least 16 characters")
-        self.ttl = timedelta(hours=int(os.getenv("PGUARD_AUTH_TTL_HOURS", "12")))
-        self._sessions: dict[str, UserSession] = {}
+        self.ttl = timedelta(hours=int(os.getenv("PGUARD_AUTH_TTL_HOURS", "168")))
+        self.path = session_path
+        self._credential_digest = self._digest(f"{self.username}\\0{self.password}")
+        self._lock = RLock()
+        self._sessions = self._load()
+
+    @staticmethod
+    def _digest(value: str) -> str:
+        return sha256(value.encode()).hexdigest()
+
+    def _load(self) -> dict[str, UserSession]:
+        if self.path is None or not self.path.exists():
+            return {}
+        try:
+            state = json.loads(self.path.read_text(encoding="utf-8"))
+            if state.get("credential_digest") != self._credential_digest:
+                save_json(self.path, {
+                    "credential_digest": self._credential_digest,
+                    "sessions": {},
+                })
+                return {}
+            now = datetime.now(timezone.utc)
+            return {
+                key: session
+                for key, row in state.get("sessions", {}).items()
+                if (session := UserSession.model_validate(row)).expires_at > now
+            }
+        except (OSError, ValueError, TypeError):
+            return {}
+
+    def _save(self) -> None:
+        if self.path is None:
+            return
+        save_json(self.path, {
+            "credential_digest": self._credential_digest,
+            "sessions": {
+                key: session.model_dump(mode="json")
+                for key, session in self._sessions.items()
+            },
+        })
 
     def login(self, username: str, password: str) -> tuple[str, UserSession] | None:
         if not secrets.compare_digest(username.encode(), self.username.encode()) or not secrets.compare_digest(password.encode(), self.password.encode()):
@@ -39,23 +82,30 @@ class AuthManager:
             username=username,
             expires_at=datetime.now(timezone.utc) + self.ttl,
         )
-        self._sessions[token] = session
+        with self._lock:
+            self._sessions[self._digest(token)] = session
+            self._save()
         return token, session
 
     def verify(self, token: str | None) -> UserSession | None:
         if not token:
             return None
-        session = self._sessions.get(token)
-        if session is None:
-            return None
-        if session.expires_at <= datetime.now(timezone.utc):
-            self._sessions.pop(token, None)
-            return None
-        return session
+        key = self._digest(token)
+        with self._lock:
+            session = self._sessions.get(key)
+            if session is None:
+                return None
+            if session.expires_at <= datetime.now(timezone.utc):
+                self._sessions.pop(key, None)
+                self._save()
+                return None
+            return session
 
     def logout(self, token: str | None) -> None:
         if token:
-            self._sessions.pop(token, None)
+            with self._lock:
+                self._sessions.pop(self._digest(token), None)
+                self._save()
 
 
 security = HTTPBearer(auto_error=False)
