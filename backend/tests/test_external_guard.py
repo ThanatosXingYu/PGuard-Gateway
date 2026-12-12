@@ -15,6 +15,7 @@ from app.models import (
     InputItem,
     ModelInfo,
     NormalizedGenerationRequest,
+    PGuardOptions,
 )
 from app.settings import load_guard_adapter_config, load_settings
 from policy.compiler import compile_policy
@@ -93,7 +94,7 @@ def guard_result(level: str, category: str) -> dict[str, Any]:
     }
 
 
-def request(prompt: str = "safe prompt") -> NormalizedGenerationRequest:
+def request(prompt: str = "safe prompt", output_scoring: bool = True) -> NormalizedGenerationRequest:
     return NormalizedGenerationRequest(
         request_id="req_" + "a" * 32,
         model="deepseek-flash",
@@ -102,6 +103,7 @@ def request(prompt: str = "safe prompt") -> NormalizedGenerationRequest:
         backend_id="cloud",
         protocol="responses",
         require_scoring=True,
+        pguard=PGuardOptions(output_scoring=output_scoring),
     )
 
 
@@ -167,6 +169,24 @@ async def test_safe_input_and_output_complete_with_mapped_scores() -> None:
     assert result.record.protection["prefill"] == "checked"
     assert result.record.protection["decode"] == "checked"
     assert result.record.protection["guard"]["model"] == "Qwen3Guard-Stream-0.6B"
+    assert fake.closed == ["gds_test"]
+
+
+@pytest.mark.asyncio
+async def test_disabled_output_scoring_keeps_input_and_passes_text_unchecked() -> None:
+    base = FakeReplyBackend(["unchecked reply"])
+    guard, fake = wrapper(base, guard_result("Safe", "PII"), [])
+
+    result = await consume_backend(guard, request(output_scoring=False), policy())
+
+    assert base.calls == 1
+    assert result.text == "unchecked reply"
+    assert result.record.protection["output_scoring"] is False
+    assert result.record.protection["prefill"] == "checked"
+    assert result.record.protection["decode"] == "not_checked"
+    assert result.record.protection["reason"] == "output_scoring_disabled"
+    assert len(result.record.protection["guard"]["events"]) == 1
+    assert fake.score_calls == 0
     assert fake.closed == ["gds_test"]
 
 

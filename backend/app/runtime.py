@@ -42,6 +42,7 @@ class GatewayRuntime:
             default_backend=self.settings.defaults.backend_id,
             retain_days=self.settings.data.retain_days,
             capture_content=self.settings.data.store_raw_content,
+            output_scoring=self.settings.defaults.output_scoring,
         ))
         self.backend_configs.update({
             key: self.connections.adapter_config(row) for key, row in self.connections.models.items()

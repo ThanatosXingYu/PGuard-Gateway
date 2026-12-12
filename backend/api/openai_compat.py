@@ -176,6 +176,13 @@ async def serve(request, normalized, policy, principal):
     normalized.session_id = session_id or request_id
     normalized.max_output_tokens = min(normalized.max_output_tokens or limits.max_output_tokens, limits.max_output_tokens)
     normalized.max_output_bytes = limits.max_output_bytes
+    normalized.pguard = normalized.pguard.model_copy(update={
+        "output_scoring": (
+            runtime.connections.preferences.output_scoring
+            if normalized.pguard.output_scoring is None
+            else normalized.pguard.output_scoring
+        ),
+    })
     session = GenerationSession(normalized, policy)
     pinned = bool(normalized.pguard.backend or request.headers.get("x-pguard-backend"))
     response_id = f"resp_{request_id.removeprefix('req_')}"

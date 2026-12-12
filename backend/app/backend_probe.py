@@ -3,7 +3,7 @@ from contextlib import aclosing
 import logging
 
 from app.gateway import consume_backend, new_request_id
-from app.models import InputItem, NormalizedGenerationRequest
+from app.models import InputItem, NormalizedGenerationRequest, PGuardOptions
 from policy.compiler import compile_policy
 from policy.schema import PolicyDocument, PolicyRule, Stage
 
@@ -18,6 +18,7 @@ async def probe_backend(backend, health, timeout: int):
         policy_id="health-probe", protocol="chat_completions",
         input_items=[InputItem(content="Reply with exactly these words: one two three four five six.")],
         stream=True, max_output_tokens=5,
+        pguard=PGuardOptions(output_scoring=True),
     )
     policy = compile_policy(PolicyDocument(id="health-probe", name="Health probe"))
     probes = {"prefill": "missing", "decode": "missing", "gateway_interrupt": "unchecked"}

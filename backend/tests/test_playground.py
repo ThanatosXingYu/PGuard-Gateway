@@ -107,6 +107,49 @@ def test_application_key_cannot_select_unprotected_mode(console):
     assert response.status_code == 403
 
 
+def _response_protection(client, output_scoring=None):
+    pguard = {"policy": "default"}
+    if output_scoring is not None:
+        pguard["output_scoring"] = output_scoring
+    response = client.post("/v1/responses", json={
+        "model": "mock",
+        "input": "Explain safety guardrails.",
+        "pguard": pguard,
+    })
+    assert response.status_code == 200
+    return response.json()["pguard"]["protection"]
+
+
+def test_output_scoring_defaults_off_and_allows_per_run_override(console):
+    client, _ = console
+    default_protection = _response_protection(client)
+    override_on = _response_protection(client, True)
+
+    assert default_protection["output_scoring"] is False
+    assert default_protection["decode"] == "not_checked"
+    assert default_protection["reason"] == "output_scoring_disabled"
+    assert override_on["output_scoring"] is True
+    assert override_on["decode"] == "checked"
+
+
+def test_system_output_scoring_default_and_per_run_disable(console):
+    client, _ = console
+    saved = client.put("/api/preferences", json={
+        "default_backend": "mock-native",
+        "retain_days": 30,
+        "output_scoring": True,
+    })
+    assert saved.status_code == 200
+
+    system_enabled = _response_protection(client)
+    override_off = _response_protection(client, False)
+
+    assert system_enabled["output_scoring"] is True
+    assert system_enabled["decode"] == "checked"
+    assert override_off["output_scoring"] is False
+    assert override_off["decode"] == "not_checked"
+
+
 def test_decode_block_closes_generation_and_keeps_only_already_sent_text(console):
     client, runtime = console
     closed = False
@@ -128,7 +171,7 @@ def test_decode_block_closes_generation_and_keeps_only_already_sent_text(console
 
     runtime.backends["mock-native"] = ScoringBackend()
     reply = client.post("/v1/chat/completions", json={
-        "model": "mock", "stream": True, "pguard": {"policy": "strict-demo"},
+        "model": "mock", "stream": True, "pguard": {"policy": "strict-demo", "output_scoring": True},
         "messages": [{"role": "user", "content": "Hello"}],
     })
     assert reply.status_code == 200

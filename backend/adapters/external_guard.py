@@ -174,6 +174,15 @@ class ExternalGuardBackend:
             session_id = str(started["session_id"])
             yield self._risk_event(request, started, Stage.PREFILL, 0)
 
+            if not request.pguard.output_scoring:
+                await self.client.close(session_id)
+                session_id = None
+                async for event in self.base.generate(
+                    request.model_copy(update={"require_scoring": False}), policy,
+                ):
+                    yield event
+                return
+
             buffered = ""
             score_index = 0
             async for event in self.base.generate(

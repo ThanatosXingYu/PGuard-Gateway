@@ -63,7 +63,7 @@ def test_connection_lifecycle_survives_restart(monkeypatch, tmp_path):
 def test_workbench_preferences_round_trip_and_validation():
     preferences = dict(default_backend="mock-native", retain_days=7, protocol="responses", debug_events=False,
                        streaming=False, default_protection="strict", sample_on_open=False, sample_group="normal",
-                       request_page_size=50, max_reply_tokens=128)
+                       output_scoring=True, request_page_size=50, max_reply_tokens=128)
     with TestClient(create_app()) as client:
         login(client)
         assert client.put("/api/preferences", json=preferences).status_code == 200

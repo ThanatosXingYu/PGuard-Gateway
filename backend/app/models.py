@@ -75,6 +75,7 @@ class PGuardOptions(BaseModel):
     debug_events: bool = False
     risk_detail: Literal["none", "summary", "full"] = "summary"
     backend: str | None = None
+    output_scoring: bool | None = None
 
 
 class NormalizedGenerationRequest(BaseModel):

@@ -21,6 +21,7 @@ defaults:
   backend_id: mock-native
   policy_id: default
   debug_events: false
+  output_scoring: false
 
 backends_config: configs/backends.yaml
 external_guard_config: configs/guard.yaml

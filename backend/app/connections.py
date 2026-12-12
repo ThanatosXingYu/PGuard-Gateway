@@ -44,6 +44,7 @@ class Preferences(BaseModel):
     default_protection: Literal["basic", "strict"] = "basic"
     sample_on_open: bool = True
     sample_group: Literal["all", "normal", "privacy", "comparison"] = "all"
+    output_scoring: bool = False
     request_page_size: Literal[10, 20, 50] = 20
     max_reply_tokens: int | None = Field(default=None, ge=16, le=131072)
     capture_content: bool = False

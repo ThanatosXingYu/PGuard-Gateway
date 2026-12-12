@@ -38,6 +38,7 @@ class DefaultSettings(BaseModel):
     backend_id: str = "mock-native"
     policy_id: str = "default"
     debug_events: bool = False
+    output_scoring: bool = False
 
 
 class LimitSettings(BaseModel):

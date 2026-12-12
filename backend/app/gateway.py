@@ -252,21 +252,27 @@ class GenerationSession:
 
     def protection(self) -> dict[str, Any]:
         prefill = "checked" if self.complete_scores[Stage.PREFILL] else "not_checked"
-        decode = "checked" if self.text_verified or self.complete_scores[Stage.DECODE] else "not_checked"
+        output_scoring = bool(self.request.pguard.output_scoring)
+        decode = (
+            "checked"
+            if output_scoring and (self.text_verified or self.complete_scores[Stage.DECODE])
+            else "not_checked"
+        )
         if self.score_failures[Stage.PREFILL] or self.stop_reason == "missing_prefill_scores":
             prefill = "failed"
-        if self.score_failures[Stage.DECODE] or self.stop_reason == "missing_decode_scores":
+        if output_scoring and (self.score_failures[Stage.DECODE] or self.stop_reason == "missing_decode_scores"):
             decode = "failed"
-        elif self.text_verified != self.text_observed:
+        elif output_scoring and self.text_verified != self.text_observed:
             decode = "not_checked"
         if self.failure and self.failure.startswith("upstream_"):
             if not self.verified_prefill:
                 prefill = "failed"
-            else:
+            elif output_scoring:
                 decode = "failed"
         return {
             "required": self.request.require_scoring,
             "enabled": self.policy.enabled,
+            "output_scoring": output_scoring,
             "policy_digest": hashlib.sha256(self.policy.model_dump_json().encode()).hexdigest(),
             "application_id": self.request.application_id,
             "prefill": prefill,
@@ -276,7 +282,12 @@ class GenerationSession:
             "verified_chunks": self.text_verified,
             "observed_chunks": self.text_observed,
             "discarded_chunks": self.discarded_chunks,
-            "reason": self.failure or self.stop_reason or (self.highest.rule.id if self.highest else None),
+            "reason": (
+                self.failure
+                or self.stop_reason
+                or (self.highest.rule.id if self.highest else None)
+                or ("output_scoring_disabled" if not output_scoring else None)
+            ),
             "guard": {
                 "model": self.guard_trace[0]["guard_model"] if self.guard_trace else None,
                 "revision": self.guard_trace[0]["guard_revision"] if self.guard_trace else None,
@@ -344,6 +355,8 @@ async def _process_events(events, session: GenerationSession, holdback: Holdback
     request = session.request
     async for event in events:
         if event.type == "risk":
+            if event.payload.get("stage") == Stage.DECODE.value and not request.pguard.output_scoring:
+                continue
             hit = session.observe_risk(event.payload)
             # Send the matched rule or a score observation without the raw score vector.
             summary = session.risk_events[-1] if hit else {
@@ -380,7 +393,9 @@ async def _process_events(events, session: GenerationSession, holdback: Holdback
             session.last_verified_index = None
             if verified:
                 session.text_verified += 1
-            if request.require_scoring and (stage == Stage.PREFILL or not verified):
+            if request.require_scoring and (
+                stage == Stage.PREFILL or (request.pguard.output_scoring and not verified)
+            ):
                 session.reject(f"missing_{stage.value}_scores", stage)
                 session.discarded_chunks += 1
                 break

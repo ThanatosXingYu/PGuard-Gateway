@@ -86,7 +86,9 @@ async def test_binding_precedes_client_routing_and_can_be_revoked(setup):
         assert (await client.post("/v1/responses", json=payload, headers=headers)).status_code == 403
     reply = await client.post("/v1/responses", json={"model": "scoring-model", "input": "Hello"}, headers=headers)
     info = reply.json()["pguard"]
-    assert info["protection"]["prefill"] == info["protection"]["decode"] == "checked"
+    assert info["protection"]["prefill"] == "checked"
+    assert info["protection"]["decode"] == "not_checked"
+    assert info["protection"]["output_scoring"] is False
     assert info["request_id"] == reply.headers["X-Request-ID"]
     _, other = await issue(client, "other app")
     path = "/v1/requests/" + info["request_id"]
@@ -108,7 +110,10 @@ async def test_stream_failures_are_closed_and_audited(setup, protocol, failure, 
     runtime.settings.limits.request_timeout_seconds = 1
     backend.fail = failure
     _, headers = await issue(client)
-    body = {"input": "Hello"} if protocol == "responses" else {"messages": [{"role": "user", "content": "Hello"}]}
+    body = {"input": "Hello", "pguard": {"output_scoring": True}} if protocol == "responses" else {
+        "messages": [{"role": "user", "content": "Hello"}],
+        "pguard": {"output_scoring": True},
+    }
     reply = await client.post("/v1/" + protocol, json={"stream": True, "model": backend.model, **body}, headers=headers)
     request_id = reply.headers["X-Request-ID"]
     assert backend.closed and '"first "' not in reply.text and '"example"' not in reply.text
