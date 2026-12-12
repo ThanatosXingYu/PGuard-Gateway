@@ -92,8 +92,10 @@ and does not replace human review, application authorization or compliance contr
 | Policy actions | `pass`, `flag`, `review`, `terminate`, `replace`, `escalate` |
 | Auditing | Model, stage, category, score, action, revision and latency |
 | Model installation | Pinned revision, SHA256 verification, resume and CPU/GPU state |
+| Application access | Scopes, expiry, per-minute quota, last use and revoke reason |
 | Console | Persistent login, models, policies, evaluations, audit and playground |
 | Test samples | Benign controls, privacy boundaries and verified jailbreak classes |
+| Operations | Public health check, versioned database migrations and reproducible locks |
 
 Output safety scoring is disabled by default. It can be configured as a system default
 and overridden per Playground run. When disabled, input scoring and pre-model blocking
@@ -157,57 +159,128 @@ policy.
 
 ## Quick Start
 
-### Requirements
+### Recommended: Docker Compose production deployment
 
-- PowerShell 7 or Windows PowerShell 5.1.
-- Python 3.11+.
-- Node.js 20+.
-- A compatible NVIDIA driver and CUDA environment for local GPU inference.
+Requirements:
 
-### Start the demo
+- Docker Engine or Docker Desktop.
+- Docker Compose v2.
+- At least 4 GB of memory; 8 GB or more is recommended for local Qwen3Guard.
+- GPU inference requires NVIDIA drivers, NVIDIA Container Toolkit and a CUDA container runtime.
+
+1. Prepare the environment file:
 
 ```powershell
-.\deploy\local-gateway.ps1
+Copy-Item .env.example .env
 ```
 
-Default endpoints:
+Review at least:
 
-- Console: `http://127.0.0.1:5173`
-- Gateway: `http://127.0.0.1:8000`
-- Guard Worker: `http://127.0.0.1:8010`
+```dotenv
+PGUARD_HTTP_PORT=8080
+PGUARD_MODEL_DIR=./models/downloaded
+PGUARD_TIMEZONE_OFFSET_HOURS=8
+PGUARD_GUARD_DEVICE=cpu
+PGUARD_GUARD_DTYPE=auto
+PGUARD_AUTH_PASSWORD=
+```
 
-The demo uses `mock-native` and can exercise protocols, policies, streaming events and
-audit paths without model weights.
+Leave `PGUARD_AUTH_PASSWORD` empty for a new deployment. The system does not generate or
+accept a shared default password. The first console visit requires administrator password
+setup.
 
-### Install the local scoring model
+2. Prepare the local scoring model:
 
 ```powershell
 .\deploy\install-guard.ps1
 ```
 
-Using a local proxy:
+Using a proxy:
 
 ```powershell
 .\deploy\install-guard.ps1 -Proxy "http://127.0.0.1:7897"
 ```
 
-The installer creates an isolated guard environment, installs a compatible PyTorch
-build, downloads the pinned Qwen3Guard-Stream-0.6B revision, verifies file sizes and
-SHA256 hashes, and stores weights under Git-ignored `models/downloaded/`.
+The installer verifies the pinned revision, file sizes and SHA256 hashes and stores weights
+under Git-ignored `models/downloaded/`. Docker mounts this directory read-only; model weights
+are never baked into the image.
 
-If the scorer is unavailable or corrupted, demo mode and unprotected proxy requests
-remain available while Basic and Strict protection explicitly report that they cannot
-run.
+3. Start the complete production stack:
+
+```powershell
+docker compose --profile guard up -d --build
+```
+
+Set `PGUARD_GUARD_DEVICE=cpu` in `.env` when running Qwen3Guard on CPU.
+
+For NVIDIA GPU inference:
+
+```powershell
+docker compose -f compose.yaml -f compose.gpu.yaml --profile guard up -d --build
+```
+
+Without a scoring model, the gateway and console still start:
+
+```powershell
+docker compose up -d --build
+```
+
+Ordinary proxy and demo modes remain available, while Basic and Strict protection explicitly
+report that the scorer is unavailable.
+
+4. First access:
+
+Open `http://localhost:8080`. The first visit shows only the administrator password setup
+page and requires the same password twice. The minimum length is 8 characters, with no
+uppercase, digit or symbol composition rule. A login session is created only after setup.
+
+5. Verify:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/health
+docker compose ps
+```
+
+`/health` is public and read-only and does not expose keys, model endpoints or audit data.
+
+6. Persistence and cleanup:
+
+- Audit data, settings, policy state and authentication state live in the `pguard-data` volume.
+- Upgrading images keeps the volume.
+- `docker compose down` stops containers but keeps data.
+- `docker compose down -v` deletes the volume and is only appropriate when the data is no longer needed.
 
 ### Configure a reply model
 
-Open Model management in the console and add an OpenAI Chat, Responses, Anthropic or
+After the first login, open Model management and add an OpenAI Chat, Responses, Anthropic or
 Ollama-compatible connection.
 
 - Service keys are stored in encrypted local runtime configuration.
 - Keys are hidden by default and can be revealed or replaced on demand.
 - API keys are never written to source, logs or Git.
 - Once Qwen3Guard is ready, ordinary proxy connections can run in `external_guard` mode.
+- Production deployments must explicitly approve model endpoints in `allowed_model_urls`.
+
+### Without Docker
+
+Install backend dependencies from the SHA256-hashed lock file:
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python -m pip install --require-hashes -r requirements.lock
+npm ci --prefix frontend
+npm run build --prefix frontend
+```
+
+A non-Docker production deployment must:
+
+- Set `PGUARD_DEPLOYMENT=production`.
+- Configure `PGUARD_GATEWAY_CONFIG`, `PGUARD_RUNTIME_DIR` and the model endpoint allowlist.
+- Use a reverse proxy for frontend assets and `/api/`, `/v1/` and `/health`.
+- Leave `PGUARD_AUTH_PASSWORD` empty on first start and initialize it through the console.
+
+Development and demo scripts under `deploy/` remain available but are not the production
+deployment path.
 
 ## API Example
 
@@ -230,6 +303,9 @@ See [docs/api.md](docs/api.md) for protocol details.
 | `configs/qwen3guard-model.yaml` | Revision, files, sizes, SHA256, license and mirrors |
 | `configs/policy.*.yaml` | Rules, thresholds and actions |
 | `.env.example` | Environment overrides |
+| `compose.yaml` | Production Gateway, Console and optional Guard orchestration |
+| `requirements.lock` | Exact backend versions and SHA256 hashes |
+| `requirements-guard.lock` | Exact scoring runtime versions and SHA256 hashes |
 
 ## Security Boundaries
 
@@ -258,8 +334,11 @@ backend/              FastAPI gateway, adapters, policy, audit and Guard Worker
 frontend/             React/Vite console and brand assets
 configs/              Gateway, model, Guard and policy configuration
 deploy/               Local launchers and model installer
+Dockerfile            Multi-stage Gateway, Console and Guard images
+compose.yaml          Production Docker orchestration
 docs/                 API, architecture, policy and deployment documentation
 scripts/              Installation, evaluation and utility scripts
+requirements*.lock    Reproducible backend and Guard dependencies
 models/downloaded/    Local weights, ignored by Git
 temp/                 Local environments, logs and scratch data, ignored by Git
 ```

@@ -88,8 +88,10 @@ PGuard Gateway 是控制面与协议网关，不是新的基础大模型，也�
 | 策略治理 | `pass`、`flag`、`review`、`terminate`、`replace`、`escalate` |
 | 审计观测 | 记录模型、阶段、类别、分数、动作、revision 和延迟 |
 | 模型安装 | 固定 revision、SHA256 校验、断点续传和 CPU/GPU 状态 |
+| 应用接入 | scope、过期时间、每分钟限额、最后使用时间和吊销原因 |
 | 控制台 | 持久登录、模型管理、策略编辑、评测、审计和可取消工作台 |
 | 测试样本 | 正常对照、隐私边界和真实越狱三分类 |
+| 运行维护 | 公共只读健康检查、版本化数据库迁移和可复现依赖锁 |
 
 输出安全评分默认关闭，可在系统设置中配置默认值，并在试用工作台单次覆盖。关闭后仍会
 执行输入评分和前置拦截，但 UI 与审计会明确标记“输出未检查”。
@@ -150,55 +152,124 @@ PGuard Gateway 是控制面与协议网关，不是新的基础大模型，也�
 
 ## 快速开始
 
-### 环境要求
+### 推荐方式：Docker Compose 正式部署
 
-- Windows PowerShell 7 或 PowerShell 5.1。
-- Python 3.11+。
-- Node.js 20+。
-- 本地 Qwen3Guard GPU 推理需要兼容的 NVIDIA 驱动和 CUDA 环境。
+环境要求：
 
-### 启动演示模式
+- Docker Engine 或 Docker Desktop。
+- Docker Compose v2。
+- 建议至少 4 GB 内存；本地 Qwen3Guard 建议 8 GB 以上。
+- GPU 推理需要 NVIDIA 驱动、NVIDIA Container Toolkit 和可用的 CUDA 容器运行时。
+
+1. 准备环境文件：
 
 ```powershell
-.\deploy\local-gateway.ps1
+Copy-Item .env.example .env
 ```
 
-默认地址：
+至少检查以下配置：
 
-- 控制台：`http://127.0.0.1:5173`
-- Gateway：`http://127.0.0.1:8000`
-- Guard Worker：`http://127.0.0.1:8010`
+```dotenv
+PGUARD_HTTP_PORT=8080
+PGUARD_MODEL_DIR=./models/downloaded
+PGUARD_TIMEZONE_OFFSET_HOURS=8
+PGUARD_GUARD_DEVICE=cpu
+PGUARD_GUARD_DTYPE=auto
+PGUARD_AUTH_PASSWORD=
+```
 
-演示模式使用 `mock-native`，无需模型权重即可验证协议、策略、流式事件和审计链路。
+首次部署时保持 `PGUARD_AUTH_PASSWORD` 为空。系统不会生成或使用默认密码，第一次访问
+控制台会强制设置管理员密码。
 
-### 安装本地评分模型
+2. 准备本地评分模型：
 
 ```powershell
 .\deploy\install-guard.ps1
 ```
 
-使用本地代理：
+需要代理时：
 
 ```powershell
 .\deploy\install-guard.ps1 -Proxy "http://127.0.0.1:7897"
 ```
 
-安装器会创建独立 guard 环境、安装匹配的 PyTorch、下载固定 revision 的
-Qwen3Guard-Stream-0.6B、校验文件大小和 SHA256，并将权重写入 Git 忽略的
-`models/downloaded/`。
+安装器会校验固定 revision、文件大小和 SHA256，并将权重保存到 Git 忽略的
+`models/downloaded/`。Docker 容器只读挂载这个目录，不会把模型权重打进镜像。
 
-模型未安装或损坏时，演示模式与不保护的普通代理仍可使用，但基础或严格保护会明确
-显示不可用。
+3. 启动完整生产栈：
+
+```powershell
+docker compose --profile guard up -d --build
+```
+
+CPU 运行 Qwen3Guard 时，将 `.env` 中的 `PGUARD_GUARD_DEVICE` 设为 `cpu`。
+
+使用 NVIDIA GPU：
+
+```powershell
+docker compose -f compose.yaml -f compose.gpu.yaml --profile guard up -d --build
+```
+
+没有评分模型时仍可启动网关和控制台：
+
+```powershell
+docker compose up -d --build
+```
+
+此时普通代理和演示模式可用，但基础或严格保护会明确显示评分模型不可用。
+
+4. 首次访问：
+
+打开 `http://localhost:8080`。第一次进入只能看到“设置管理员密码”页面，需要输入两次
+相同密码。密码最低 8 位，不要求大写字母、数字或特殊字符组合。设置完成后才会创建
+登录会话并进入控制台。
+
+5. 检查服务：
+
+```powershell
+Invoke-RestMethod http://localhost:8080/health
+docker compose ps
+```
+
+`/health` 是公开只读端点，不返回密钥、模型地址或审计内容。
+
+6. 持久化与清理：
+
+- 审计、设置、策略状态和认证数据保存在 Compose 卷 `pguard-data`。
+- 升级镜像不会删除该数据卷。
+- `docker compose down` 会停止容器但保留数据。
+- `docker compose down -v` 会删除数据卷，只能用于确认不再需要数据的环境。
 
 ### 配置回复模型
 
-打开控制台的“模型管理”，添加支持 OpenAI Chat、Responses、Anthropic 或 Ollama
+首次登录后打开“模型管理”，添加支持 OpenAI Chat、Responses、Anthropic 或 Ollama
 协议的模型连接。
 
 - 服务密钥保存在本地加密运行时配置中。
 - 密钥默认隐藏，可按需显示或替换。
 - API Key 不写入源码、日志或 Git。
 - Qwen3Guard 就绪后，普通代理连接可组合为 `external_guard` 混合模式。
+- 生产环境需要在 `allowed_model_urls` 中显式批准模型服务地址。
+
+### 不使用 Docker
+
+后端依赖使用带 SHA256 哈希的锁文件安装：
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python -m pip install --require-hashes -r requirements.lock
+npm ci --prefix frontend
+npm run build --prefix frontend
+```
+
+非 Docker 生产部署需要：
+
+- 将 `PGUARD_DEPLOYMENT` 设为 `production`。
+- 配置 `PGUARD_GATEWAY_CONFIG`、`PGUARD_RUNTIME_DIR` 和模型服务白名单。
+- 使用反向代理同时提供前端静态文件并转发 `/api/`、`/v1/` 和 `/health`。
+- 首次启动时不要设置 `PGUARD_AUTH_PASSWORD`，通过控制台完成密码初始化。
+
+本地开发与演示脚本仍保留在 `deploy/`，不应作为正式部署入口。
 
 ## API 示例
 
@@ -221,6 +292,9 @@ curl.exe http://127.0.0.1:8000/v1/responses `
 | `configs/qwen3guard-model.yaml` | revision、文件、大小、SHA256、许可证和镜像 |
 | `configs/policy.*.yaml` | 策略规则、阈值和处置动作 |
 | `.env.example` | 环境变量覆盖示例 |
+| `compose.yaml` | Gateway、Console 和可选 Guard 的生产容器编排 |
+| `requirements.lock` | 后端运行时精确版本与 SHA256 哈希 |
+| `requirements-guard.lock` | 本地评分模型运行时精确版本与 SHA256 哈希 |
 
 ## 安全边界
 
@@ -248,8 +322,11 @@ backend/              FastAPI Gateway、适配器、策略、审计和 Guard Wor
 frontend/             React/Vite 控制台与品牌资源
 configs/              网关、模型、Guard 和策略配置
 deploy/               本地启动与模型安装脚本
+Dockerfile            Gateway、Console 和 Guard 多阶段镜像
+compose.yaml          Docker 生产编排
 docs/                 API、架构、策略和部署文档
 scripts/              安装、评测和辅助工具
+requirements*.lock    后端与 Guard 的可复现依赖
 models/downloaded/    本地模型权重，Git 忽略
 temp/                 本地环境、日志和临时资料，Git 忽略
 ```

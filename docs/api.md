@@ -40,6 +40,12 @@ for execution failures. Policies that stop a reply also record the reason.
 ## Management
 
 ```text
+GET    /health
+GET    /api/auth/account
+POST   /api/auth/login
+POST   /api/auth/setup
+GET    /api/auth/me
+POST   /api/auth/logout
 GET    /api/health
 GET    /api/applications
 POST   /api/applications
@@ -47,6 +53,7 @@ DELETE /api/applications/{id}
 GET    /api/playground/sample
 GET    /api/playground/samples
 GET    /api/backends
+GET    /api/backends/{id}/credential
 GET    /api/model-pool
 POST   /api/model-pool/{id}/recover
 POST   /api/model-discovery
@@ -71,6 +78,37 @@ POST   /api/evaluations
 GET    /api/evaluations/{id}
 GET    /api/evaluations/{id}/export.csv
 ```
+
+`/health` is public and returns only service status, version and whether first-run password
+setup is required. `/api/*` management endpoints require an administrator session.
+When a production deployment has no configured password, `GET /api/auth/account` reports
+`setup_required=true`; only `POST /api/auth/setup` can create the initial password and
+session.
+
+Application key requests accept:
+
+```json
+{
+  "name": "support-bot",
+  "backend_id": "model-id",
+  "policy_id": "default",
+  "scopes": ["responses"],
+  "expires_at": "2027-01-01T00:00:00Z",
+  "requests_per_minute": 60
+}
+```
+
+`scopes` controls access to `chat`, `responses` and `messages`. Expired or revoked keys are
+rejected before inference. Per-minute limits are enforced by the server. The management
+listing includes `status`, `last_used_at`, `expires_at`, `revoked_at` and `revoke_reason`.
+Revoke with an optional reason:
+
+```json
+{"reason": "Scheduled credential rotation"}
+```
+
+Evaluation tasks interrupted by a process restart are returned as `interrupted` rather than
+remaining indefinitely in `queued` or `running`.
 
 Errors use the OpenAI envelope with stable codes such as `backend_not_found` and
 `policy_not_found`.

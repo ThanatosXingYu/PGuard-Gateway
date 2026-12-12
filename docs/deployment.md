@@ -19,6 +19,32 @@ Or start each process separately:
 Runtime state, logs, the Python environment, browser checks and evaluation results
 stay in `temp/` or `.runtime/`, both ignored by Git.
 
+## Docker production deployment
+
+The repository includes `Dockerfile`, `compose.yaml`, `compose.gpu.yaml` and Nginx
+same-origin routing.
+
+1. Copy `.env.example` to `.env` and set the public port, timezone, model directory
+   and guard device.
+2. Install Qwen3Guard weights with `deploy/install-guard.ps1`. Weights remain outside
+   the image and are mounted read-only from `models/downloaded/`.
+3. Start the production stack:
+
+```powershell
+docker compose --profile guard up -d --build
+```
+
+For NVIDIA GPU:
+
+```powershell
+docker compose -f compose.yaml -f compose.gpu.yaml --profile guard up -d --build
+```
+
+4. Open the console and set the initial administrator password. Keep
+   `PGUARD_AUTH_PASSWORD` empty for first-run setup.
+5. Use `GET /health` through the console reverse proxy for container health checks.
+   Runtime state is stored in the `pguard-data` volume.
+
 ## Real backends
 
 Set environment variables to append backend definitions without committing
@@ -46,11 +72,11 @@ ONLINE_PROVIDER_API_KEY
    preserve `X-Request-ID`, and disable proxy buffering for SSE. Restrict access
    to the team network. Keep the runtime directory on persistent storage with
    permissions limited to the service account.
-2. Set `PGUARD_DEPLOYMENT=production`, `PGUARD_AUTH_USERNAME`, and a unique
-   `PGUARD_AUTH_PASSWORD` of at least 16 characters in the service's secret store.
-   Startup rejects an unset or short production password. Allow login to the
-   console only for administrators. `PGUARD_API_KEY` and the no-protection
-   comparison are development-only.
+2. Set `PGUARD_DEPLOYMENT=production`. For first-run setup, leave
+   `PGUARD_AUTH_PASSWORD` empty and complete the browser setup form with a password
+   of at least 8 characters. Alternatively, inject `PGUARD_AUTH_PASSWORD` from the
+   service secret store. `PGUARD_API_KEY` and the no-protection comparison are
+   development-only.
 3. Copy `configs/gateway.yaml` to a deployment-owned file and use
    `PGUARD_GATEWAY_CONFIG` to load it. Set `allowed_model_urls` to the exact
    approved base URLs. Approved remote addresses use HTTPS. For an explicitly
@@ -63,11 +89,12 @@ ONLINE_PROVIDER_API_KEY
    a production key. Enter the production backend ID, backend model ID, and
    policy ID in the deployment record. Confirm a missing score stops output.
 5. Log in as administrator. Send `POST /api/applications` with `name`,
-   `backend_id`, and `policy_id`. Store the returned `key` in the application
-   secret store. It is shown only in the issuance response. List bindings with
-   `GET /api/applications` and revoke a key with `DELETE /api/applications/{id}`.
-   For key rotation, issue another key for the same binding and revoke the old one.
-   Production clients send only their bound model ID in the inference request.
+   `backend_id`, `policy_id`, `scopes`, `expires_at` and
+   `requests_per_minute`. Store the returned `key` in the application secret
+   store. It is shown only in the issuance response. List lifecycle state with
+   `GET /api/applications` and revoke with
+   `DELETE /api/applications/{id}` plus a revoke reason. Expiring keys are
+   highlighted in the console.
 6. Configure `limits` for memory and GPU capacity. For a small single-GPU
    deployment, start with one inference slot and one evaluation slot. Eval
    jobs have their own admission limit. Use a separate GPU or backend for evals
@@ -75,11 +102,12 @@ ONLINE_PROVIDER_API_KEY
 
 The default `PGuard` / `123456` account is for the local development profile.
 
-Production launch from the project root after installing the project:
+Production launch from the project root after installing the hashed runtime lock:
 
 ```bash
-npm --prefix frontend ci
-npm --prefix frontend run build
+npm ci --prefix frontend
+npm run build --prefix frontend
+python -m pip install --require-hashes -r requirements.lock
 python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --workers 1
 ```
 
