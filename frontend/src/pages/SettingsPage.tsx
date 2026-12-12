@@ -7,6 +7,7 @@ import type { BackendHealth } from "../api/types";
 import { useAuth } from "../auth";
 import { useI18n } from "../i18n";
 import { useWords } from "../words";
+import { Skeleton } from "../components/ui";
 
 function Defaults({ initial, models, gatewayMax }: { initial: Preferences; models: BackendHealth[]; gatewayMax: number }) {
   const { w, name } = useWords();
@@ -54,7 +55,7 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
   const changed = (Object.keys(draft) as (keyof Preferences)[]).some(key => draft[key] !== initial[key]);
   return (
     <form className="surface form-flow settings-form" onSubmit={submit}>
-      <fieldset disabled={save.isPending}>
+      <fieldset id="settings-models" disabled={save.isPending}>
         <legend>{w("默认模型", "Model defaults")}</legend>
         <label>
           {w("默认使用哪个模型", "Default model")}
@@ -67,7 +68,7 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
           </select>
         </label>
       </fieldset>
-      <fieldset disabled={save.isPending}>
+      <fieldset id="settings-playground" disabled={save.isPending}>
         <legend>{w("试用工作台", "Playground")}</legend>
         <div className="settings-fields">
           <label>
@@ -120,7 +121,7 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
           {w("工作台默认显示风险事件", "Show risk events by default in the Playground")}
         </label>
       </fieldset>
-      <fieldset disabled={save.isPending}>
+      <fieldset id="settings-audit" disabled={save.isPending}>
         <legend>{w("请求审计", "Request audit")}</legend>
         <label className="inline-check"><input type="checkbox" checked={draft.capture_content}
           onChange={e=>update({capture_content:e.target.checked})}/>{w("保存新请求的输入和实际输出","Keep input and delivered output for new requests")}</label>
@@ -139,7 +140,7 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
         </div>
         <small>{w("下一次写入审计记录时清理超期记录。", "Expired records are removed on the next audit write.")}</small>
       </fieldset>
-      <fieldset disabled={save.isPending}>
+      <fieldset id="settings-relay" disabled={save.isPending}>
         <legend>{w("中转与故障恢复","Relay and recovery")}</legend>
         <div className="settings-fields">
           <label>{w("请求总时限（秒）","Total request timeout (s)")}<input type="number" min="1" max="3600"
@@ -304,18 +305,32 @@ export function SettingsPage() {
   const models = useQuery({ queryKey: ["backends"], queryFn: api.backends });
   return (
     <div className="page narrow">
-      <h1>{w("系统设置", "Settings")}</h1>
+      <header className="page-head settings-page-head">
+        <div>
+          <h1>{w("系统设置", "Settings")}</h1>
+          <p className="page-subtitle">{w(
+            "配置默认模型、工作台行为、审计、故障恢复和应用密钥。",
+            "Configure model defaults, Playground behavior, audit, recovery and application keys.",
+          )}</p>
+        </div>
+      </header>
+      <nav className="settings-toc" aria-label={w("设置目录", "Settings sections")}>
+        <a href="#settings-models">{w("默认模型", "Models")}</a>
+        <a href="#settings-playground">{w("工作台", "Playground")}</a>
+        <a href="#settings-audit">{w("审计", "Audit")}</a>
+        <a href="#settings-relay">{w("恢复", "Recovery")}</a>
+        <a href="#application-keys">{w("密钥", "Keys")}</a>
+        <a href="#settings-account">{w("账户", "Account")}</a>
+      </nav>
       {prefs.data && models.data ? (
         <Defaults initial={prefs.data} models={models.data.backends} gatewayMax={prefs.data.gateway_max_reply_tokens ?? 16384} />
       ) : (
-        <p role="status">
-          {prefs.isError || models.isError
-            ? w("无法读取设置", "Unable to load settings")
-            : w("正在读取设置…", "Loading settings…")}
-        </p>
+        prefs.isError || models.isError
+          ? <div className="error-box" role="alert">{w("无法读取设置，请刷新后重试。", "Settings could not be loaded. Refresh and try again.")}</div>
+          : <Skeleton panel lines={8}/>
       )}
       {prefs.data && models.data && <ApplicationKeys models={models.data.backends} production={prefs.data.production} />}
-      <section className="surface form-flow">
+      <section className="surface form-flow" id="settings-account">
         <h2>{w("账户与显示", "Account and display")}</h2>
         <p>
           {w("当前账户", "Signed in as")} · {username}

@@ -17,6 +17,7 @@ import type { PolicyDocument, PolicyRule } from "../api/types";
 import { useI18n } from "../i18n";
 import { useWords } from "../words";
 import { FieldHelp } from "../components/FieldHelp";
+import { Skeleton } from "../components/ui";
 
 const actions = ["flag", "review", "terminate", "replace", "pass", "escalate"];
 function nextId(prefix: string) {
@@ -497,11 +498,9 @@ export function PoliciesPage() {
             }}
           />
         ) : (
-          <p role="status">
-            {list.isError || details.isError
-              ? w("未能读取策略", "Could not load policies")
-              : w("正在读取策略…", "Loading policies…")}
-          </p>
+          list.isError || details.isError
+            ? <div className="error-box" role="alert">{w("未能读取保护策略，请刷新后重试。", "Protection policies could not be loaded. Refresh and try again.")}</div>
+            : <Skeleton panel lines={10}/>
         )}
       </div>
     </div>

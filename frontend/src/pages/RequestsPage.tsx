@@ -58,7 +58,6 @@ export function RequestsPage() {
     <div className="page listing-page">
       <header className="page-head">
         <div>
-          <span className="eyebrow">{t("requestAudit")}</span>
           <h1>{t("requests")}</h1>
           <p className="page-subtitle">{t("requestsSubtitle")}</p>
         </div>
@@ -66,11 +65,11 @@ export function RequestsPage() {
 
       <div>
         <div className="stack">
-          <Panel title={t("actionFilter")}>
-            <div className="toolbar">
+          <Panel title={t("requestHistory")} aside={<span>{list.data?.items.length ?? 0} / {total}</span>}>
+            <div className="toolbar request-filters">
               <div className="field" style={{ flex: 2 }}>
                 <label>{t("filterId")}</label>
-                <div className="inline"><Search size={14} /><input value={search} onChange={(event) => { setPage(0); setSearch(event.target.value); }} placeholder="req_..." /></div>
+                <div className="search-control"><Search size={15} /><input value={search} onChange={(event) => { setPage(0); setSearch(event.target.value); }} placeholder="req_..." /></div>
               </div>
               <div className="field">
                 <label>{t("action")}</label>
@@ -82,11 +81,31 @@ export function RequestsPage() {
                   <option value="pass">{value("pass")}</option>
                 </select>
               </div>
+              {(search || action) && <button className="button" onClick={() => { setSearch(""); setAction(""); setPage(0); }}>
+                <X size={14}/>{w("清除筛选", "Clear filters")}
+              </button>}
             </div>
-          </Panel>
-          {list.isError && <div className="error-box">{list.error.message}</div>}
-          <Panel title={t("requestHistory")} aside={<span>{list.data?.items.length ?? 0}</span>}>
-            <div className="table-wrap">
+            {list.isError && <div className="error-box" role="alert">
+              {w("无法读取请求记录，请重试。", "Request records could not be loaded. Try again.")}
+              <button className="button" onClick={() => void list.refetch()}>{w("重试", "Retry")}</button>
+            </div>}
+            <div className="request-mobile-list">
+              {list.data?.items.map((item) => (
+                <button type="button" className="request-mobile-card" key={item.request_id} onClick={() => select(item.request_id)}>
+                  <span className="request-mobile-top">
+                    <span className="mono">{item.request_id.slice(0, 12)}</span>
+                    <span className="inline"><StatusDot status={item.status}/>{value(item.status)}</span>
+                  </span>
+                  <span className="request-mobile-meta">
+                    <span>{shortTime(item.created_at)}</span>
+                    <span>{value(item.mode)}</span>
+                    <span>{item.category ? category(item.category) : w("无风险命中", "No risk matched")}</span>
+                    <span>{formatScore(item.score)}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="table-wrap request-desktop-table">
               <table>
                 <thead><tr><th>{t("time")}</th><th>ID</th><th>{t("securityMode")}</th><th>{t("stageLabel")}</th><th>{t("risk")}</th><th>{t("scoreLabel")}</th><th>{t("action")}</th><th>{t("statusLabel")}</th></tr></thead>
                 <tbody>
@@ -101,14 +120,14 @@ export function RequestsPage() {
                       <td>{value(item.stage)}</td>
                       <td className="truncate" style={{ maxWidth: 170 }}>{item.category ? category(item.category) : "—"}</td>
                       <td className="mono">{formatScore(item.score)}</td>
-                      <td>{value(item.action ?? "allowed")}</td>
+                      <td>{item.action ? value(item.action) : item.status === "completed" ? value("allowed") : "—"}</td>
                       <td><span className="inline"><StatusDot status={item.status} /> {value(item.status)}</span></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-              {!list.data?.items.length && <EmptyState>{t("noMatchingRequests")}</EmptyState>}
             </div>
+            {!list.data?.items.length && <EmptyState>{t("noMatchingRequests")}</EmptyState>}
           </Panel>
         </div>
 

@@ -23,6 +23,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError, protocolNames, type Protocol, type ModelOptions } from "../api/client";
 import { ProfileOptions } from "../components/ProfileOptions";
 import type { BackendHealth, GuardStatus } from "../api/types";
+import { Skeleton } from "../components/ui";
 import { useWords } from "../words";
 import "./models.css";
 
@@ -131,6 +132,11 @@ function GuardPanel() {
   });
   const test = useMutation({ mutationFn: api.testGuard });
   const data = status.data;
+  if (status.isLoading) {
+    return <section className="guard-panel" aria-busy="true">
+      <Skeleton lines={4}/>
+    </section>;
+  }
   const progress = data?.total_bytes ? Math.min(100, Math.round(data.downloaded_bytes / data.total_bytes * 100)) : 0;
   const state = data?.state ?? "not_installed";
   const device = data?.worker?.device || data?.device || "auto";
@@ -471,13 +477,14 @@ export function BackendsPage() {
           {w("添加模型", "Add a model")}
         </Link>
       </header>
-      {catalog.isLoading && <p>{w("正在读取连接…", "Loading connections…")}</p>}
       {catalog.isError && (
-        <p role="alert" className="error-box">
-          {w("无法读取模型连接。", "Could not load model connections.")}
-        </p>
+        <div role="alert" className="error-box">
+          {w("无法读取模型连接。", "Could not load model connections.")}{" "}
+          <button className="button" onClick={() => void catalog.refetch()}>{w("重试", "Retry")}</button>
+        </div>
       )}
       <GuardPanel />
+      {catalog.isLoading ? <Skeleton panel lines={8}/> : <>
       <div className="model-tools">
         <h2 className="model-count">{w("已接入模型", "Configured models")} <span>{rows.length}</span></h2>
         <label className="model-search"><Search size={16}/>
@@ -485,8 +492,12 @@ export function BackendsPage() {
             aria-label={w("搜索模型", "Search models")} value={search} onChange={e => setSearch(e.target.value)}/>
         </label>
       </div>
-      {catalog.data && !visible.length && <p className="empty-state">{rows.length
-        ? w("没有匹配的模型连接。", "No matching connections.") : w("点击「添加模型」接入第一个模型。", "Add a model to create your first connection.")}</p>}
+      {catalog.data && !visible.length && <div className="empty-state">
+        <Cloud size={23}/>
+        <div>{rows.length
+          ? w("没有匹配的模型连接。", "No matching connections.")
+          : w("点击「添加模型」接入第一个回复模型。", "Add a reply model to create your first connection.")}</div>
+      </div>}
       <section className="model-grid" aria-label={w("模型连接", "Model connections")}>
         {visible.map((row) => {
           const id = row.backend_id;
@@ -629,6 +640,7 @@ export function BackendsPage() {
           );
         })}
       </section>
+      </>}
       {editor}
       <Link to="/guide#connect" className="back-link">
         {w("第一次连接模型？查看逐步教程", "First connection? Open the walkthrough")}

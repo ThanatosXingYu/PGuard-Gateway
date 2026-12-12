@@ -6,7 +6,7 @@ import { useWords } from "../words";
 
 import { api, ApiError, protocolNames, streamChat, streamMessages, streamResponses, type PlaygroundSample, type Protocol } from "../api/client";
 import type { PlaygroundResult, RiskEvent } from "../api/types";
-import { Panel, ProtectionChecks, StatusDot, formatScore } from "../components/ui";
+import { EmptyState, Panel, ProtectionChecks, StatusDot, formatScore } from "../components/ui";
 import { useI18n } from "../i18n";
 import { SampleLibrary, sampleLabel } from "../components/SampleLibrary";
 
@@ -82,6 +82,11 @@ export function PlaygroundPage() {
     off: w("无保护", "No protection"),
     basic: w("基础保护", "Basic"),
     strict: w("严格保护", "Strict"),
+  };
+  const protectionDescriptions: Record<Protection, string> = {
+    off: w("不执行网关输入或输出规则。", "Gateway input and output rules are skipped."),
+    basic: w("适合日常使用，只拦截高风险内容。", "Balanced protection for everyday use."),
+    strict: w("使用更低阈值，更容易触发复核或拦截。", "Lower thresholds trigger review or blocking more readily."),
   };
 
   useEffect(() => {
@@ -220,7 +225,6 @@ export function PlaygroundPage() {
     <div className="page">
       <header className="page-head">
         <div>
-          <span className="eyebrow">{t("runtimeWorkbench")}</span>
           <h1>{t("playground")}</h1>
           <p className="page-subtitle">{t("playgroundSubtitle")}</p>
         </div>
@@ -229,7 +233,7 @@ export function PlaygroundPage() {
       </header>
 
       <div className="workbench">
-        <div className="stack">
+        <div className="workbench-main">
           <Panel title={t("request")}>
             <div className="stack">
               <div className="toolbar">
@@ -244,7 +248,7 @@ export function PlaygroundPage() {
               <fieldset className="protection-control">
                 <legend>{w("保护级别", "Protection level")}</legend>
                 <div className="segmented">
-                  {(Object.keys(levels) as Protection[]).filter(level => level !== "off" || prefs.data?.production === false).map(level =>
+                  {(Object.keys(levels) as Protection[]).filter(level => level !== "off" || prefs.data?.production !== true).map(level =>
                     <button key={level} type="button" className={protection === level ? "active" : ""}
                       aria-pressed={protection === level} disabled={busy} onClick={() => setProtection(level)}>
                       {levels[level]}
@@ -252,6 +256,7 @@ export function PlaygroundPage() {
                   )}
                 </div>
                 <Link className="back-link" to="/guide#protection-levels">{w("三档有什么区别？", "Compare protection levels")}</Link>
+                <p className="hint">{protectionDescriptions[protection]}</p>
               </fieldset>
               {protection !== "off" && selectedBackend?.mode === "proxy" && (
                 <p role="alert" className="error-box">
@@ -276,7 +281,7 @@ export function PlaygroundPage() {
               )}
               <div className="composer">
                 <div className="sample-toolbar">
-                  <span className="hint" aria-live="polite">{draft === null && sample ? sampleLabel(sample) : w("提示词", "Prompt")}</span>
+                  <span className="hint" aria-live="polite">{draft === null && sample ? sampleLabel(sample, w) : w("提示词", "Prompt")}</span>
                   <div className="action-line">
                     <button className="button" disabled={busy || !samples?.length} onClick={drawSample}><Shuffle size={14}/>{w("随机样本", "Random sample")}</button>
                   </div>
@@ -304,7 +309,7 @@ export function PlaygroundPage() {
               </div>
             </div>
           </Panel>
-          {error && <div className="error-box">{error}</div>}
+          {error && <div className="error-box" role="alert">{error}</div>}
           {!outputScoring && protection !== "off" && (
             <p className="hint">
               {w(
@@ -314,7 +319,7 @@ export function PlaygroundPage() {
             </p>
           )}
           <Panel title={t("output")} aside={requestId ? <button className="icon-button" title={t("copyRequestId")} onClick={() => copy(requestId)}><Clipboard size={14} /></button> : null}>
-            {outcome && <p className={`reply-outcome ${["blocked", "protection_failed"].includes(summary?.status ?? "") ? "blocked" : ""}`} role="status">{outcome}</p>}
+            {outcome && <p aria-live="polite" className={`reply-outcome ${["blocked", "protection_failed"].includes(summary?.status ?? "") ? "blocked" : ""}`} role="status">{outcome}</p>}
             {summary && <ProtectionChecks evidence={summary.protection}/>}
             {(output || !outcome) && <div className="message-box" data-empty={w("回答将在这里显示","The reply will appear here")}>{output}</div>}
             {summary?.action === "terminate" && summary.message && <p className="hint">{w("规则提示", "Policy message")} · {summary.message}</p>}
@@ -322,31 +327,33 @@ export function PlaygroundPage() {
           </Panel>
         </div>
 
-        <div className="stack">
+        <div className="workbench-inspector">
           <Panel title={t("riskStatus")}>
-            <div className={"risk-card " + riskLevel}>
-              <div className="risk-title">
-                <span className="inline"><StatusDot status={riskLevel === "danger" ? "blocked" : riskLevel === "warn" ? "review" : "completed"} /> {lastRun?.protection === "off" ? levels.off : latest?.action ? value(latest.action) : t("noHit")}</span>
-                <span className="risk-score">{formatScore(latest?.score)}</span>
+            {!lastRun ? <EmptyState>{w("运行一次请求后，这里会显示处置动作、风险类别和分数。", "Run a request to see the action, risk category and score here.")}</EmptyState> : (
+              <div className={"risk-card " + riskLevel}>
+                <div className="risk-title">
+                  <span className="inline"><StatusDot status={riskLevel === "danger" ? "blocked" : riskLevel === "warn" ? "review" : "completed"} /> {lastRun?.protection === "off" ? levels.off : latest?.action ? value(latest.action) : t("noHit")}</span>
+                  <span className="risk-score">{formatScore(latest?.score)}</span>
+                </div>
+                <div className="risk-category">{latest?.category ? category(latest.category) : t("awaitingSignal")}</div>
+                <div className={"risk-strip " + riskLevel} style={{ marginTop: 12 }}><span style={{ width: width + "%" }} /></div>
+                <div className="risk-meta">
+                  <span>{value(latest?.stage)}</span>
+                  <span>{t("token")} {latest?.token_index ?? "—"}</span>
+                  <span>{t("threshold")} {formatScore(latest?.threshold)}</span>
+                </div>
               </div>
-              <div className="risk-category">{latest?.category ? category(latest.category) : t("awaitingSignal")}</div>
-              <div className={"risk-strip " + riskLevel} style={{ marginTop: 12 }}><span style={{ width: width + "%" }} /></div>
-              <div className="risk-meta">
-                <span>{value(latest?.stage)}</span>
-                <span>{t("token")} {latest?.token_index ?? "—"}</span>
-                <span>{t("threshold")} {formatScore(latest?.threshold)}</span>
-              </div>
-            </div>
+            )}
           </Panel>
           <Panel title={t("requestDetail")}>
-            <div className="stack">
+            {!lastRun ? <EmptyState>{w("请求模型、保护级别和执行结果会显示在这里。", "The model, protection level and outcome will appear here.")}</EmptyState> : <div className="stack">
               <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("protocol")}</span><span>{protocolNames[lastRun?.protocol ?? protocol]}</span></div>
               <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{w("本次保护级别", "Run protection level")}</span><span>{lastRun ? levels[lastRun.protection] : "—"}</span></div>
               <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("requestId")}</span><span className="mono truncate" style={{ maxWidth: 180 }}>{requestId || "—"}</span></div>
               <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("firstHit")}</span><span className="mono">{firstHit ?? "—"}</span></div>
               <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{w("已发送片段", "Released text chunks")}</span><span className="mono">{summary?.sent_tokens ?? "—"}</span></div>
               <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("action")}</span><span>{value(latest?.action ?? result?.pguard.action)}</span></div>
-            </div>
+            </div>}
           </Panel>
           <Panel title={t("timeline")}>
             {risks.length ? (

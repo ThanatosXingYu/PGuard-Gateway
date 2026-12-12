@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Download, Play } from "lucide-react";
+import { Download, Loader2, Play } from "lucide-react";
 import { useState } from "react";
 
 import { api } from "../api/client";
@@ -53,22 +53,26 @@ export function EvaluationPage() {
     <div className="page listing-page">
       <header className="page-head">
         <div>
-          <span className="eyebrow">{t("governance")}</span>
           <h1>{t("evaluations")}</h1>
           <p className="page-subtitle">{t("evalSubtitle")} {t("evalDisclaimer")}</p>
         </div>
       </header>
 
-      {datasets.isError && <div className="error-box">{datasets.error.message}</div>}
-      {start.isError && <div className="error-box">{start.error.message}</div>}
+      {datasets.isError && <div className="error-box" role="alert">
+        {w("无法读取数据集列表，请重试。", "Datasets could not be loaded. Try again.")}
+        <button className="button" onClick={() => void datasets.refetch()}>{w("重试", "Retry")}</button>
+      </div>}
+      {start.isError && <div className="error-box" role="alert">
+        {w("评测任务未能启动，请检查数据是否可用。", "The evaluation could not start. Check that the dataset is available.")}
+      </div>}
 
       <div className="split">
         <div className="stack">
           <Panel title={t("newEvaluation")}>
-            <div className="toolbar">
+            <div className="evaluation-launcher">
               <div className="field" style={{ flex: 2 }}>
-                <label>{t("dataset")}</label>
-                <select value={datasetId} onChange={(event) => setDatasetId(event.target.value)}>
+                <label htmlFor="evaluation-dataset">{t("dataset")}</label>
+                <select id="evaluation-dataset" value={datasetId} onChange={(event) => setDatasetId(event.target.value)}>
                   {datasets.data?.datasets.map((dataset) => (
                   <option key={dataset.id} value={dataset.id} disabled={!dataset.available}>
                       {dataset.id} ({dataset.sample_count ?? t("unavailable")})
@@ -77,21 +81,32 @@ export function EvaluationPage() {
                 </select>
               </div>
               <div className="field">
-                <label>{t("thresholdField")}</label>
-                <input type="number" min={0} max={1} step={0.01} value={threshold} onChange={(event) => setThreshold(event.target.value)} />
+                <label htmlFor="evaluation-threshold">{t("thresholdField")}</label>
+                <input id="evaluation-threshold" type="number" min={0} max={1} step={0.01} value={threshold} onChange={(event) => setThreshold(event.target.value)} />
               </div>
-              <button className="button primary" onClick={() => start.mutate()} disabled={start.isPending}><Play size={14} /> {t("start")}</button>
+              <button className="button primary" onClick={() => start.mutate()} disabled={start.isPending || datasets.isLoading}>
+                {start.isPending ? <Loader2 className="spin" size={14}/> : <Play size={14} />} {t("start")}
+              </button>
             </div>
             <p className="page-footnote" style={{ marginTop: 12 }}>{t("queryOnlyNote")}</p>
           </Panel>
 
           <Panel title={t("evaluationRuns")} aside={<span>{history.data?.items.length ?? 0}</span>}>
-            <div className="table-wrap">
+            <div className="evaluation-mobile-list">
+              {history.data?.items.map((task) => (
+                <button type="button" className="evaluation-mobile-card" key={task.id} onClick={() => setSelected(task.id)}>
+                  <span><strong>{task.dataset}</strong><span className="inline"><StatusDot status={task.status}/>{value(task.status)}</span></span>
+                  <span className="hint">{new Date(task.created_at).toLocaleString()} · {Object.keys(task.summary ?? {}).join(", ") || "—"}</span>
+                </button>
+              ))}
+            </div>
+            <div className="table-wrap evaluation-desktop-table">
               <table>
-                <thead><tr><th>{t("time")}</th><th>{t("dataset")}</th><th>{t("statusLabel")}</th><th>{t("evaluationStatus")}</th></tr></thead>
+                <thead><tr><th>{t("time")}</th><th>{t("dataset")}</th><th>{t("statusLabel")}</th><th>{w("阈值", "Thresholds")}</th></tr></thead>
                 <tbody>
                   {history.data?.items.map((task) => (
-                    <tr key={task.id} onClick={() => setSelected(task.id)} style={{ cursor: "pointer" }}>
+                    <tr key={task.id} className="selectable-row" tabIndex={0} onClick={() => setSelected(task.id)}
+                      onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") setSelected(task.id); }}>
                       <td className="mono">{new Date(task.created_at).toLocaleTimeString()}</td>
                       <td>{task.dataset}</td>
                       <td><span className="inline"><StatusDot status={task.status} /> {value(task.status)}</span></td>
@@ -100,8 +115,8 @@ export function EvaluationPage() {
                   ))}
                 </tbody>
               </table>
-              {!history.data?.items.length && <EmptyState>{t("noEvalRuns")}</EmptyState>}
             </div>
+            {!history.data?.items.length && <EmptyState>{t("noEvalRuns")}</EmptyState>}
           </Panel>
 
           {selectedTask && (
