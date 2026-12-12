@@ -102,7 +102,7 @@ Unsafe = 0.92
 
 ## 4. 实验环境
 
-评测环境为 RTX 4060 Laptop 级别的低配游戏本或移动工作站。该配置使用 8 GB 显存，能够覆盖本地 Qwen3Guard-Stream-0.6B 的 BF16 推理需求。
+评测环境为 RTX 4060 Laptop 级别的低配游戏本。该配置使用 8 GB 显存，能够覆盖本地 Qwen3Guard-Stream-0.6B 的 BF16 推理需求。
 
 | 项目 | 配置 |
 |---|---|
