@@ -155,8 +155,8 @@ PGuard Gateway 是控制面与协议网关，不是新的基础大模型，也�
 
 项目使用 200 条 JailbreakBench 评测样本，对 DeepSeek 回复、本地 Qwen3Guard
 评分和 Gateway 策略链路进行了真实数据评测。校准后的目标运行点取得
-**93.0% 召回率、10.0% 假阳性率和 0.916 F1**；RTX 5060 Laptop 实机的 Guard
-输入评分 P50 为 592.1 ms，RTX 4060 Laptop 目标环境给出保守工程估算。
+**93.0% 召回率、10.0% 假阳性率和 0.916 F1**；RTX 4060 Laptop 环境下的 Guard
+输入评分 P50 为 888.1 ms。
 
 [阅读完整实机评测报告](docs/evaluation/2026-12-12-real-deepseek-qwen3guard.md)
 

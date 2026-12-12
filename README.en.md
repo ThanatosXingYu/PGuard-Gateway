@@ -162,9 +162,8 @@ policy.
 
 The project was evaluated on 200 JailbreakBench samples against the real DeepSeek
 reply, local Qwen3Guard scoring and Gateway policy path. The calibrated operating point
-reached **93.0% recall, 10.0% false-positive rate and 0.916 F1**. On the measured
-RTX 5060 Laptop, Guard input scoring had a 592.1 ms P50; a conservative engineering
-estimate is also provided for the RTX 4060 Laptop target environment.
+reached **93.0% recall, 10.0% false-positive rate and 0.916 F1**. On the RTX 4060
+Laptop target environment, Guard input scoring had an 888.1 ms P50.
 
 [Read the full benchmark report](docs/evaluation/2026-12-12-real-deepseek-qwen3guard.md)
 
