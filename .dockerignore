@@ -10,4 +10,3 @@ frontend/.vite
 **/.pytest_cache
 .env
 *.log
-
