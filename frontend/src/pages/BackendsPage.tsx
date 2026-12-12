@@ -3,14 +3,17 @@ import {
   ArrowRight,
   Check,
   Cloud,
+  Cpu,
   Loader2,
   Pencil,
   PlayCircle,
   Plus,
   Power,
   RefreshCw,
+  ShieldCheck,
   Search,
   Send,
+  Server,
   Trash2,
   X,
   Download,
@@ -142,9 +145,15 @@ function GuardPanel() {
   return (
     <section className="guard-panel" aria-labelledby="guard-panel-title">
       <div className="guard-panel-head">
+        <div className="guard-panel-icon"><ShieldCheck size={22}/></div>
         <div>
           <h2 id="guard-panel-title">{w("本地安全评分模型", "Local safety scoring model")}</h2>
-          <p>{w("DeepSeek 生成回答，Qwen3Guard 负责输入与输出评分。", "DeepSeek generates replies; Qwen3Guard scores input and output.")}</p>
+          <p>
+            {w(
+              "DeepSeek Flash 负责生成回答；Qwen3Guard 负责给输入和输出评分。两者角色不同。",
+              "DeepSeek Flash generates replies. Qwen3Guard scores input and output. They have different roles.",
+            )}
+          </p>
         </div>
         <span className={`guard-state guard-state-${state}`}>
           {w(...guardStateLabels[state])}
@@ -545,35 +554,22 @@ export function BackendsPage() {
       <section className="model-grid" aria-label={w("模型连接", "Model connections")}>
         {visible.map((row) => {
           const id = row.backend_id;
+          const Icon = row.type === "remote_openai_compatible" ? Cloud : Server;
           const checking = check.isPending && check.variables === id;
           const tested = check.data?.backend_id === id ? check.data : row;
           return (
             <article className="model-profile" key={id}>
-              <div className="model-row-main">
-                <div className="model-identity">
-                  <h2>{name(row.label)}</h2>
-                  <span>{row.type === "remote_openai_compatible" ? w("云端服务", "Cloud service") : w("本地服务", "Local service")} · {protocolNames[row.upstream_protocol??"chat"]}</span>
-                </div>
-                <div className="model-row-state">
-                  {defaultId === id && <span className="model-default-label">{w("默认", "Default")}</span>}
-                  <span className={`profile-health health-${tested.status}`}><i/>{tested.status === "ok" ? w("服务可达", "Reachable") : tested.checked_at ? w("需检查", "Needs attention") : w("未检查", "Unchecked")}</span>
-                </div>
-                <div className="model-row-actions">
-                  <ModelActions key={`${id}-${revision}`} row={row}>
-                    <Link className="button profile-try" to={"/playground?backend=" + encodeURIComponent(id)}>
-                      {w("试用", "Try model")}
-                    </Link>
-                    {row.managed && <>
-                      <Link className="button" aria-label={w("编辑连接", "Edit connection")} to={"/backends?edit=" + id}>
-                        <Pencil size={13}/>{w("编辑", "Edit")}
-                      </Link>
-                      <button type="button" className="button danger" aria-label={w("移除连接", "Remove connection")}
-                        onClick={() => setRemoving(id)}><Trash2 size={13}/>{w("移除", "Remove")}</button>
-                    </>}
-                  </ModelActions>
-                </div>
+              <div className="profile-head">
+                <div className="profile-mark"><Icon size={23}/></div>
+                <span>{row.type === "remote_openai_compatible" ? w("云端服务", "Cloud service") : w("本地服务", "Local service")}</span>
+                {defaultId === id && <span className="profile-default"><Check size={13}/>{w("默认", "Default")}</span>}
               </div>
-              <div className="model-row-body">
+              <div className="connection-info">
+                <h2>{name(row.label)}</h2>
+                <div className="profile-meta">
+                  <span className="profile-protocol"><Cpu size={13}/>{protocolNames[row.upstream_protocol??"chat"]}</span>
+                  {tested.checked_at && <span className={`profile-health health-${tested.status}`}><i/>{tested.status === "ok" ? w("服务可达", "Reachable") : w("需检查", "Needs attention")}</span>}
+                </div>
                 <dl className="profile-properties">
                   <dt>{w("模型 ID", "Model ID")}</dt><dd>{row.model || id}</dd>
                   <dt>{w("服务地址", "Address")}</dt><dd>{row.base_url || w("本机运行", "Local runtime")}</dd>
@@ -667,6 +663,32 @@ export function BackendsPage() {
                   </div>
                 )}
               </div>
+              <ModelActions key={`${id}-${revision}`} row={row}>
+                <Link className="button profile-try" to={"/playground?backend=" + encodeURIComponent(id)}>
+                  {w("试用", "Try model")}
+                  <ArrowRight size={14} />
+                </Link>
+                {row.managed && (
+                  <>
+                    <Link
+                      className="icon-button"
+                      aria-label={w("编辑连接", "Edit connection")}
+                      title={w("编辑连接", "Edit connection")}
+                      to={"/backends?edit=" + id}
+                    >
+                      <Pencil size={15} />
+                    </Link>
+                    <button
+                      className="icon-button"
+                      aria-label={w("移除连接", "Remove connection")}
+                      title={w("移除连接", "Remove connection")}
+                      onClick={() => setRemoving(id)}
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </>
+                )}
+              </ModelActions>
             </article>
           );
         })}

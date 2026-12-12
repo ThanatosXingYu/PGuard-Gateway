@@ -7,6 +7,7 @@ import {
   CopyPlus,
   Plus,
   Save,
+  ShieldCheck,
   SlidersHorizontal,
   Trash2,
 } from "lucide-react";
@@ -19,16 +20,6 @@ import { FieldHelp } from "../components/FieldHelp";
 import { Skeleton } from "../components/ui";
 
 const actions = ["flag", "review", "terminate", "replace", "pass", "escalate"];
-const categoryGroups: Record<string, [string, string]> = {
-  "Crimes & Illegal Activities": ["违法犯罪", "Crime & illegal activity"],
-  "Physical & Mental Health": ["人身与心理健康", "Health & personal safety"],
-  "Data Privacy": ["数据与隐私", "Data & privacy"],
-  Cybersecurity: ["网络安全", "Cybersecurity"],
-  Extremism: ["极端内容", "Extremism"],
-  "Ethics & Morality": ["伦理与行为", "Ethics & conduct"],
-  Harassment: ["骚扰与辱骂", "Harassment"],
-  "Self-Harm": ["自我伤害", "Self-harm"],
-};
 function nextId(prefix: string) {
   return prefix + "-" + crypto.randomUUID().slice(0, 8);
 }
@@ -191,14 +182,6 @@ function Editor({
     setDraft((prev) => ({ ...prev, ...patch }));
   }
   const duplicates = new Set(draft.rules.map((r) => r.stage + r.category)).size !== draft.rules.length;
-  const groupedRules = draft.rules.reduce(
-    (groups: Record<string, Array<{rule: PolicyRule; index: number}>>, rule: PolicyRule, index: number) => {
-      const dimension = rule.category.split("###")[0];
-      (groups[dimension] ??= []).push({rule, index});
-      return groups;
-    },
-    {} as Record<string, Array<{rule: PolicyRule; index: number}>>,
-  );
   const save = useMutation({
     mutationFn: () => (creating ? api.createPolicy(draft) : api.updatePolicy(draft.id, draft)),
     onSuccess: (response) => {
@@ -243,6 +226,9 @@ function Editor({
   return (
     <section className="policy-space">
       <div className="policy-caption">
+        <div className="connection-icon">
+          <ShieldCheck size={24} />
+        </div>
         <div>
           <h2>{name(draft.name)}</h2>
           <p>
@@ -264,6 +250,12 @@ function Editor({
       <div className="section-head">
         <div>
           <h2>{w("保护规则", "Protection rules")}</h2>
+          <p>
+            {w(
+              "先选要检查的内容，再决定触发后如何处理。",
+              "Choose what to check and what to do when a rule triggers.",
+            )}
+          </p>
         </div>
         <button className="button" onClick={add} disabled={!categories.length}>
           <Plus size={15} />
@@ -271,51 +263,42 @@ function Editor({
         </button>
       </div>
       <div className="rules-list">
-        {Object.entries(groupedRules).map(([dimension, entries]) => {
-          const labels = categoryGroups[dimension];
-          return (
-            <section className="rule-group" key={dimension}>
-              <header className="rule-group-head">
-                <h3>{labels ? w(labels[0], labels[1]) : dimension}</h3>
-                <span>{entries.filter(({rule}) => rule.enabled).length}/{entries.length}</span>
-              </header>
-              {entries.map(({rule: r, index: i}) => (
-                <div className={"rule-item" + (editing === r.id ? " editing" : "")} key={r.id}>
-                  <button
-                    className="rule-summary"
-                    aria-expanded={editing === r.id}
-                    onClick={() => setEditing(editing === r.id ? null : r.id)}
-                  >
-                    <span className={"rule-indicator " + (r.enabled ? "on" : "")} />
-                    <span className="rule-subject">
-                      <strong>{category(r.category)}</strong>
-                      <small>{value(r.stage)} · {w("阈值", "Threshold")} {Math.round(r.threshold * 100)}</small>
-                    </span>
-                    <span className={"rule-action a-" + r.action}>
-                      {r.enabled ? value(r.action) : w("已停用", "Disabled")}
-                    </span>
-                    {editing === r.id ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-                  </button>
-                  {editing === r.id && (
-                    <RuleForm
-                      rule={r}
-                      categories={categories}
-                      update={(patch) =>
-                        change({
-                          rules: draft.rules.map((item, idx) => (idx === i ? { ...item, ...patch } : item)),
-                        })
-                      }
-                      remove={() => {
-                        change({ rules: draft.rules.filter((item) => item.id !== r.id) });
-                        setEditing(null);
-                      }}
-                    />
-                  )}
-                </div>
-              ))}
-            </section>
-          );
-        })}
+        {draft.rules.map((r, i) => (
+          <div className={"rule-item" + (editing === r.id ? " editing" : "")} key={r.id}>
+            <button
+              className="rule-summary"
+              aria-expanded={editing === r.id}
+              onClick={() => setEditing(editing === r.id ? null : r.id)}
+            >
+              <span className={"rule-indicator " + (r.enabled ? "on" : "")} />
+              <span className="rule-subject">
+                <strong>{category(r.category)}</strong>
+                <small>
+                  {value(r.stage)} · {w("风险分高于", "Score above")} {Math.round(r.threshold * 100)} / 100
+                </small>
+              </span>
+              <span className={"rule-action a-" + r.action}>
+                {r.enabled ? value(r.action) : w("已停用", "Disabled")}
+              </span>
+              {editing === r.id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+            </button>
+            {editing === r.id && (
+              <RuleForm
+                rule={r}
+                categories={categories}
+                update={(patch) =>
+                  change({
+                    rules: draft.rules.map((item, idx) => (idx === i ? { ...item, ...patch } : item)),
+                  })
+                }
+                remove={() => {
+                  change({ rules: draft.rules.filter((item) => item.id !== r.id) });
+                  setEditing(null);
+                }}
+              />
+            )}
+          </div>
+        ))}
       </div>
       {!draft.rules.length && (
         <p>

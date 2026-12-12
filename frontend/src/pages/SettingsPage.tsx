@@ -92,10 +92,6 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
   };
   return (
     <form className="settings-form" onSubmit={submit}>
-      <div className="settings-domain-label">
-        <h2>{w("个人偏好", "Personal preferences")}</h2>
-        <span>{w("影响当前工作台的默认行为", "Defaults for the working session")}</span>
-      </div>
       <fieldset id="settings-models" className="settings-section" disabled={save.isPending}>
         <SectionHeading
           icon={Cpu}
@@ -183,10 +179,6 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
         </div>
       </fieldset>
 
-      <div className="settings-domain-label">
-        <h2>{w("系统运维", "System operations")}</h2>
-        <span>{w("影响审计、限流和故障恢复", "Audit, limits and failure recovery")}</span>
-      </div>
       <fieldset id="settings-audit" className="settings-section" disabled={save.isPending}>
         <SectionHeading
           icon={History}
@@ -321,11 +313,11 @@ export function SettingsPage() {
   const models = useQuery({ queryKey: ["backends"], queryFn: api.backends });
   const defaultModel = models.data?.backends.find((item) => item.backend_id === prefs.data?.default_backend);
   const sections = [
-    { group: w("个人偏好", "Personal"), id: "settings-models", label: w("默认模型", "Models") },
-    { group: w("个人偏好", "Personal"), id: "settings-playground", label: w("工作台", "Playground") },
-    { group: w("系统运维", "Operations"), id: "settings-audit", label: w("请求审计", "Audit") },
-    { group: w("系统运维", "Operations"), id: "settings-relay", label: w("故障恢复", "Recovery") },
-    { group: w("账户", "Account"), id: "settings-account", label: w("账户与显示", "Account") },
+    { id: "settings-models", label: w("默认模型", "Models"), icon: Cpu },
+    { id: "settings-playground", label: w("工作台", "Playground"), icon: MessageSquareText },
+    { id: "settings-audit", label: w("请求审计", "Audit"), icon: History },
+    { id: "settings-relay", label: w("故障恢复", "Recovery"), icon: RefreshCw },
+    { id: "settings-account", label: w("账户与显示", "Account"), icon: UserRound },
   ];
   return (
     <div className="page settings-page">
@@ -341,11 +333,11 @@ export function SettingsPage() {
       <div className="settings-workspace">
         <aside className="settings-nav-wrap">
           <nav className="settings-nav" aria-label={w("设置目录", "Settings sections")}>
-            {sections.map(({ group, id, label }, index) => (
-              <span key={id} className="settings-nav-entry">
-                {(index === 0 || sections[index - 1].group !== group) && <span className="settings-nav-group">{group}</span>}
-                <a href={`#${id}`}>{label}</a>
-              </span>
+            {sections.map(({ id, label, icon: Icon }) => (
+              <a href={`#${id}`} key={id}>
+                <span className="settings-nav-icon"><Icon size={17}/></span>
+                <span>{label}</span>
+              </a>
             ))}
           </nav>
           <div className="settings-nav-summary">
@@ -373,10 +365,6 @@ export function SettingsPage() {
               </div>
               : <Skeleton panel lines={8}/>
           )}
-          <div className="settings-domain-label">
-            <h2>{w("账户", "Account")}</h2>
-            <span>{w("账户与界面显示", "Account and interface display")}</span>
-          </div>
           <section className="settings-section" id="settings-account">
             <div className="settings-section-heading">
               <span className="settings-section-icon"><UserRound size={18}/></span>

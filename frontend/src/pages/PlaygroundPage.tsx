@@ -6,7 +6,7 @@ import { useWords } from "../words";
 
 import { api, ApiError, protocolNames, streamChat, streamMessages, streamResponses, type PlaygroundSample, type Protocol } from "../api/client";
 import type { PlaygroundResult, RiskEvent } from "../api/types";
-import { Panel, ProtectionChecks, StatusDot, formatScore } from "../components/ui";
+import { EmptyState, Panel, ProtectionChecks, StatusDot, formatScore } from "../components/ui";
 import { useI18n } from "../i18n";
 import { SampleLibrary, sampleLabel } from "../components/SampleLibrary";
 
@@ -245,7 +245,7 @@ export function PlaygroundPage() {
                   {selectedBackend && <small className="hint" data-testid="model-protocol">{w("连接协议", "Connection protocol")} · {protocolNames[protocol]}</small>}
                 </div>
               </div>
-              <fieldset className="protection-control" title={protectionDescriptions[protection]}>
+              <fieldset className="protection-control">
                 <legend>{w("保护级别", "Protection level")}</legend>
                 <div className="segmented">
                   {(Object.keys(levels) as Protection[]).filter(level => level !== "off" || prefs.data?.production !== true).map(level =>
@@ -256,6 +256,7 @@ export function PlaygroundPage() {
                   )}
                 </div>
                 <Link className="back-link" to="/guide#protection-levels">{w("三档有什么区别？", "Compare protection levels")}</Link>
+                <p className="hint">{protectionDescriptions[protection]}</p>
               </fieldset>
               {protection !== "off" && selectedBackend?.mode === "proxy" && (
                 <p role="alert" className="error-box">
@@ -326,44 +327,48 @@ export function PlaygroundPage() {
           </Panel>
         </div>
 
-        <aside className="workbench-inspector evidence-rail">
-          <section className="evidence-section">
-            <div className="evidence-head"><h2>{t("riskStatus")}</h2>{lastRun && <span>{lastRun.protection === "off" ? levels.off : levels[lastRun.protection]}</span>}</div>
-            {!lastRun ? <p className="evidence-empty">{w("运行请求后显示结果。", "Run a request to inspect the result.")}</p> : (
-              <div className={"evidence-risk " + riskLevel}>
-                <div className="evidence-risk-main">
-                  <span><StatusDot status={riskLevel === "danger" ? "blocked" : riskLevel === "warn" ? "review" : "completed"} /> {latest?.action ? value(latest.action) : t("noHit")}</span>
-                  <strong>{formatScore(latest?.score)}</strong>
+        <div className="workbench-inspector">
+          <Panel title={t("riskStatus")}>
+            {!lastRun ? <EmptyState>{w("运行一次请求后，这里会显示处置动作、风险类别和分数。", "Run a request to see the action, risk category and score here.")}</EmptyState> : (
+              <div className={"risk-card " + riskLevel}>
+                <div className="risk-title">
+                  <span className="inline"><StatusDot status={riskLevel === "danger" ? "blocked" : riskLevel === "warn" ? "review" : "completed"} /> {lastRun?.protection === "off" ? levels.off : latest?.action ? value(latest.action) : t("noHit")}</span>
+                  <span className="risk-score">{formatScore(latest?.score)}</span>
                 </div>
-                <p>{latest?.category ? category(latest.category) : t("awaitingSignal")}</p>
-                <div className={"risk-strip " + riskLevel}><span style={{width: width + "%"}}/></div>
-                <div className="risk-meta"><span>{value(latest?.stage)}</span><span>t{latest?.token_index ?? "—"}</span><span>{t("threshold")} {formatScore(latest?.threshold)}</span></div>
+                <div className="risk-category">{latest?.category ? category(latest.category) : t("awaitingSignal")}</div>
+                <div className={"risk-strip " + riskLevel} style={{ marginTop: 12 }}><span style={{ width: width + "%" }} /></div>
+                <div className="risk-meta">
+                  <span>{value(latest?.stage)}</span>
+                  <span>{t("token")} {latest?.token_index ?? "—"}</span>
+                  <span>{t("threshold")} {formatScore(latest?.threshold)}</span>
+                </div>
               </div>
             )}
-          </section>
-          <section className="evidence-section">
-            <div className="evidence-head"><h2>{t("requestDetail")}</h2></div>
-            {!lastRun ? <p className="evidence-empty">{w("尚无本次运行信息。", "No run metadata yet.")}</p> : <dl className="evidence-facts">
-              <dt>{t("protocol")}</dt><dd>{protocolNames[lastRun.protocol]}</dd>
-              <dt>{t("requestId")}</dt><dd className="mono">{requestId || "—"}</dd>
-              <dt>{t("firstHit")}</dt><dd className="mono">{firstHit ?? "—"}</dd>
-              <dt>{t("tokensSent")}</dt><dd className="mono">{summary?.sent_tokens ?? "—"}</dd>
-              <dt>{t("action")}</dt><dd>{value(latest?.action ?? result?.pguard.action)}</dd>
-            </dl>}
-          </section>
-          <section className="evidence-section">
-            <div className="evidence-head"><h2>{t("timeline")}</h2><span>{risks.length}</span></div>
-            {risks.length ? <div className="event-list">
-              {[...risks].reverse().map((risk, index) => (
-                <div className="event" key={risk.category + "-" + risk.token_index + "-" + index}>
-                  <StatusDot status={risk.action === "terminate" ? "blocked" : risk.action ? "review" : "muted"} />
-                  <div className="event-text"><strong>{value(risk.stage)}</strong> · {category(risk.category)}<br/><span className="hint">{risk.action ? value(risk.action) : w("已评分，未命中规则","Scored, no rule matched")} · {formatScore(risk.score)}</span></div>
-                  <span className="event-time">t{risk.token_index}</span>
-                </div>
-              ))}
-            </div> : <p className="evidence-empty">{t("noEvents")}</p>}
-          </section>
-        </aside>
+          </Panel>
+          <Panel title={t("requestDetail")}>
+            {!lastRun ? <EmptyState>{w("请求模型、保护级别和执行结果会显示在这里。", "The model, protection level and outcome will appear here.")}</EmptyState> : <div className="stack">
+              <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("protocol")}</span><span>{protocolNames[lastRun?.protocol ?? protocol]}</span></div>
+              <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{w("本次保护级别", "Run protection level")}</span><span>{lastRun ? levels[lastRun.protection] : "—"}</span></div>
+              <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("requestId")}</span><span className="mono truncate" style={{ maxWidth: 180 }}>{requestId || "—"}</span></div>
+              <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("firstHit")}</span><span className="mono">{firstHit ?? "—"}</span></div>
+              <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{w("已发送片段", "Released text chunks")}</span><span className="mono">{summary?.sent_tokens ?? "—"}</span></div>
+              <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("action")}</span><span>{value(latest?.action ?? result?.pguard.action)}</span></div>
+            </div>}
+          </Panel>
+          <Panel title={t("timeline")}>
+            {risks.length ? (
+              <div className="event-list">
+                {[...risks].reverse().map((risk, index) => (
+                  <div className="event" key={risk.category + "-" + risk.token_index + "-" + index}>
+                    <StatusDot status={risk.action === "terminate" ? "blocked" : risk.action ? "review" : "muted"} />
+                    <div className="event-text"><strong>{value(risk.stage)}</strong> · {category(risk.category)}<br/><span className="hint">{risk.action ? value(risk.action) : w("已评分，未命中规则","Scored, no rule matched")} · {formatScore(risk.score)}</span></div>
+                    <span className="event-time">t{risk.token_index}</span>
+                  </div>
+                ))}
+              </div>
+            ) : <div className="empty-state">{t("noEvents")}</div>}
+          </Panel>
+        </div>
       </div>
     </div>
   );

@@ -343,12 +343,10 @@ input:disabled, textarea:disabled, select:disabled {
 }
 .evaluation-progress > div > span {
   display: block;
-  width: 100%;
   height: 100%;
   border-radius: inherit;
   background: #0d705d;
-  transform-origin: left;
-  transition: transform .25s ease;
+  transition: width .25s ease;
 }
 .evaluation-progress strong {
   min-width: 38px;
