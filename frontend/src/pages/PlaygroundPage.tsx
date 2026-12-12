@@ -68,7 +68,8 @@ export function PlaygroundPage() {
   const [failedId, setFailedId] = useState<string>();
   const selectedBackend = backends.data?.backends.find((backend) => backend.backend_id === backendId);
   const protocol = selectedBackend?.upstream_protocol ?? "chat";
-  const supportsProtection = protection === "off" || selectedBackend?.mode !== "proxy";
+  const guardReady = selectedBackend?.mode !== "external_guard" || selectedBackend.guard_status === "ready";
+  const supportsProtection = protection === "off" || (selectedBackend?.mode !== "proxy" && guardReady);
   const policyAvailable = (
     protection === "off" || policies.data?.policies.some(p => p.id === policyId && p.enabled)
   );
@@ -132,6 +133,11 @@ export function PlaygroundPage() {
           ? w(
               "当前模型无法提供 PGuard 风险评分，不能执行保护策略。请选择「无保护」，或切换到内置 PGuard 评分模型。",
               "This model cannot provide PGuard risk scores, so protection cannot run. Select No protection or use a scoring model.",
+            )
+          : issue.code === "guard_unavailable" || issue.code === "guard_not_installed" || issue.code === "guard_loading"
+          ? w(
+              "本地 Qwen3Guard 评分模型尚未就绪。请到「模型管理」安装或启动评分模型。",
+              "The local Qwen3Guard scoring model is not ready. Install or start it in Model management.",
             )
           : w(
               "回答未完成。请到「模型管理」检查连接后重试。",
@@ -220,6 +226,15 @@ export function PlaygroundPage() {
                     "This model only relays requests and cannot provide PGuard risk scores, so Basic and Strict protection cannot run. Select No protection or use a PGuard scoring model in Model management.",
                   )}{" "}
                   <Link to="/backends">{w("查看模型管理", "Open Model management")}</Link>
+                </p>
+              )}
+              {protection !== "off" && selectedBackend?.mode === "external_guard" && !guardReady && (
+                <p role="alert" className="error-box">
+                  {w(
+                    "DeepSeek 负责回答，但本地 Qwen3Guard 评分模型尚未就绪，因此基础或严格保护暂不可用。请到「模型管理」安装或启动评分模型。",
+                    "DeepSeek generates replies, but the local Qwen3Guard scoring model is not ready. Install or start it in Model management before using Basic or Strict protection.",
+                  )}{" "}
+                  <Link to="/backends">{w("管理评分模型", "Manage scoring model")}</Link>
                 </p>
               )}
               {protection !== "off" && !policyAvailable && !policies.isLoading && (

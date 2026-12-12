@@ -2,6 +2,7 @@ import type {
   BackendHealth,
   DatasetInfo,
   EvaluationTask,
+  GuardStatus,
   HistoryItem,
   PlaygroundResult,
   PolicyDocument,
@@ -108,6 +109,12 @@ export const api = {
   removeModel: (id: string) => request<void>("/api/backends/" + id, {method:"DELETE"}),
   health: () => request<{ gateway: string; backend: BackendHealth }>("/api/health"),
   backends: () => request<{ backends: BackendHealth[]; default_backend: string }>("/api/backends"),
+  guard: () => request<GuardStatus>("/api/guard"),
+  installGuard: () => request<{started:boolean;pid:number}>("/api/guard/install", {
+    method:"POST", body:JSON.stringify({}),
+  }),
+  startGuardWorker: () => request<{started:boolean;pid:number}>("/api/guard/worker/start", {method:"POST"}),
+  testGuard: () => request<Record<string,unknown>>("/api/guard/test", {method:"POST"}),
   checkBackend: (id: string) => request<BackendHealth>(`/api/backends/${id}/check`, { method: "POST" }),
   overview: () =>
     request<{

@@ -1,4 +1,4 @@
-export type BackendMode = "native_sglang" | "mock_native" | "hf_local" | "proxy";
+export type BackendMode = "native_sglang" | "mock_native" | "hf_local" | "proxy" | "external_guard";
 export type CheckStatus = "checked" | "not_checked" | "failed";
 export type ProtectionEvidence = {
   required: boolean;
@@ -29,10 +29,35 @@ export type BackendHealth = {
   native_streaming: boolean;
   interrupt_policy: boolean;
   query_scoring: boolean;
+  guard_model?: string | null;
+  guard_status?: string | null;
+  guard_device?: string | null;
+  guard_revision?: string | null;
   probes?: Record<string, "verified" | "missing" | "failed" | "unchecked">;
   capabilities: Record<string, boolean>;
   detail?: string | null;
   checked_at?: string | null;
+};
+
+export type GuardStatus = {
+  state: "not_installed" | "downloading" | "installed" | "loading" | "ready" | "failed";
+  enabled: boolean;
+  model: { id: string; revision: string; license: string; destination: string };
+  installed: boolean;
+  worker: {
+    status: string;
+    model?: string;
+    revision?: string;
+    device?: string | null;
+    dtype?: string | null;
+    error?: string | null;
+    loaded?: boolean;
+    active_sessions?: number;
+  };
+  device: string;
+  downloaded_bytes: number;
+  total_bytes: number;
+  error?: string | null;
 };
 
 export type RiskEvent = {

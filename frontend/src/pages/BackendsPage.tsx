@@ -6,19 +6,23 @@ import {
   Cpu,
   Loader2,
   Pencil,
+  PlayCircle,
   Plus,
+  Power,
   RefreshCw,
+  ShieldCheck,
   Search,
   Send,
   Server,
   Trash2,
   X,
+  Download,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, ApiError, protocolNames, type Protocol, type ModelOptions } from "../api/client";
 import { ProfileOptions } from "../components/ProfileOptions";
-import type { BackendHealth } from "../api/types";
+import type { BackendHealth, GuardStatus } from "../api/types";
 import { useWords } from "../words";
 import "./models.css";
 
@@ -57,7 +61,11 @@ function ModelActions({ row, children }: { row: BackendHealth; children: ReactNo
   const reply = useMutation({
     mutationFn: async () => {
       const start = performance.now();
-      const base = { model: row.model ?? row.backend_id, pguard: { backend: row.backend_id }, stream: false };
+      const base = {
+        model: row.model ?? row.backend_id,
+        pguard: { backend: row.backend_id, policy: "playground-unprotected" },
+        stream: false,
+      };
       const prompt = "Reply with only the lowercase word ok.";
       const result = row.upstream_protocol === "anthropic" ? await api.messages({...base,messages:[{role:"user",content:prompt}],max_tokens:64}) : row.upstream_protocol === "responses"
         ? await api.responses({ ...base, input: prompt, max_output_tokens: 64 })
@@ -87,6 +95,99 @@ function ModelActions({ row, children }: { row: BackendHealth; children: ReactNo
       {children}
     </div>
   </>;
+}
+
+const guardStateLabels: Record<GuardStatus["state"], [string, string]> = {
+  not_installed: ["未安装", "Not installed"],
+  downloading: ["下载中", "Downloading"],
+  installed: ["已安装", "Installed"],
+  loading: ["加载中", "Loading"],
+  ready: ["就绪", "Ready"],
+  failed: ["失败", "Failed"],
+};
+
+function GuardPanel() {
+  const { w } = useWords();
+  const client = useQueryClient();
+  const status = useQuery({
+    queryKey: ["guard"],
+    queryFn: api.guard,
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      return state === "downloading" || state === "loading" ? 2000 : false;
+    },
+  });
+  const install = useMutation({
+    mutationFn: api.installGuard,
+    onSuccess: () => client.invalidateQueries({ queryKey: ["guard"] }),
+  });
+  const start = useMutation({
+    mutationFn: api.startGuardWorker,
+    onSuccess: () => client.invalidateQueries({ queryKey: ["guard"] }),
+  });
+  const test = useMutation({ mutationFn: api.testGuard });
+  const data = status.data;
+  const progress = data?.total_bytes ? Math.min(100, Math.round(data.downloaded_bytes / data.total_bytes * 100)) : 0;
+  const state = data?.state ?? "not_installed";
+  const device = data?.worker?.device || data?.device || "auto";
+  return (
+    <section className="guard-panel" aria-labelledby="guard-panel-title">
+      <div className="guard-panel-head">
+        <div className="guard-panel-icon"><ShieldCheck size={22}/></div>
+        <div>
+          <h2 id="guard-panel-title">{w("本地安全评分模型", "Local safety scoring model")}</h2>
+          <p>
+            {w(
+              "DeepSeek Flash 负责生成回答；Qwen3Guard 负责给输入和输出评分。两者角色不同。",
+              "DeepSeek Flash generates replies. Qwen3Guard scores input and output. They have different roles.",
+            )}
+          </p>
+        </div>
+        <span className={`guard-state guard-state-${state}`}>
+          {w(...guardStateLabels[state])}
+        </span>
+      </div>
+      <div className="guard-panel-meta">
+        <span><strong>{w("评分模型", "Scoring model")}</strong> Qwen3Guard-Stream-0.6B</span>
+        <span><strong>{w("运行设备", "Device")}</strong> {device}</span>
+        <span><strong>{w("许可证", "License")}</strong> {data?.model.license ?? "Apache-2.0"}</span>
+      </div>
+      {state === "downloading" && (
+        <div className="guard-progress" role="status">
+          <span style={{width: progress + "%"}}/>
+          <b>{progress}%</b>
+        </div>
+      )}
+      {data?.error && <p role="alert" className="bad-text">{data.error}</p>}
+      <div className="action-line guard-actions">
+        {(state === "not_installed" || state === "failed") && (
+          <button className="button primary" disabled={install.isPending} onClick={() => install.mutate()}>
+            {install.isPending ? <Loader2 className="spin" size={14}/> : <Download size={14}/>}
+            {w("安装评分模型", "Install scoring model")}
+          </button>
+        )}
+        {state === "installed" && (
+          <button className="button primary" disabled={start.isPending} onClick={() => start.mutate()}>
+            {start.isPending ? <Loader2 className="spin" size={14}/> : <Power size={14}/>}
+            {w("启动评分服务", "Start scoring service")}
+          </button>
+        )}
+        {state === "ready" && (
+          <button className="button" disabled={test.isPending} onClick={() => test.mutate()}>
+            {test.isPending ? <Loader2 className="spin" size={14}/> : <PlayCircle size={14}/>}
+            {w("测试评分", "Test scoring")}
+          </button>
+        )}
+        {test.data && <span role="status" className="ok-text">
+          {w("评分服务正常", "Scoring service is working")} · {String(test.data.risk_level ?? "Safe")} · {String(test.data.latency_ms ?? "—")} ms
+        </span>}
+        {test.isError && <span role="alert" className="bad-text">
+          {w("评分测试失败", "Scoring test failed")} · {(test.error as ApiError).code ?? ""}
+        </span>}
+        <Link className="back-link" to="/guide#connect">{w("查看安装说明", "Installation guide")}</Link>
+      </div>
+    </section>
+  );
 }
 
 function ModelEditor({
@@ -372,6 +473,7 @@ export function BackendsPage() {
           {w("无法读取模型连接。", "Could not load model connections.")}
         </p>
       )}
+      <GuardPanel />
       <div className="model-tools">
         <h2 className="model-count">{w("已接入模型", "Configured models")} <span>{rows.length}</span></h2>
         <label className="model-search"><Search size={16}/>
@@ -412,6 +514,11 @@ export function BackendsPage() {
                             "支持聊天。这个连接不提供风险分数，网关无法据此执行拦截规则。",
                             "Supports chat. This connection provides no risk scores for blocking rules.",
                           )
+                        : row.mode === "external_guard"
+                          ? w(
+                              "DeepSeek 生成回答，Qwen3Guard 在发送前后评分。评分模型未就绪时保护不可用。",
+                              "DeepSeek generates replies and Qwen3Guard scores input and output. Protection is unavailable until the scorer is ready.",
+                            )
                         : row.mode === "hf_local"
                           ? w("使用本机评分模型。", "Uses the local scorer.")
                           : w(

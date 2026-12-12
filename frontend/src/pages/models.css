@@ -6,6 +6,21 @@
   opacity: 1;
 }
 .model-page { gap: 22px; }
+.guard-panel { border: 1px solid #c7d8d3; background: #f4faf7; border-radius: 7px; padding: 16px 18px; display: grid; gap: 12px; }
+.guard-panel-head { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 12px; }
+.guard-panel-head h2 { margin: 0; font-size: 17px; }
+.guard-panel-head p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.guard-panel-icon { width: 38px; height: 38px; display: grid; place-items: center; background: white; border: 1px solid #d2dfdb; border-radius: 7px; color: #1d6d57; }
+.guard-state { border: 1px solid #cbd8d4; background: white; border-radius: 4px; padding: 3px 7px; font-size: 12px; font-weight: 600; }
+.guard-state-ready { color: #176448; border-color: #a9cdbf; background: #eaf7f1; }
+.guard-state-failed { color: #9a4134; border-color: #e1b8b1; background: #fff2ef; }
+.guard-state-loading,.guard-state-downloading { color: #75581f; border-color: #dfcea1; background: #fff8e5; }
+.guard-panel-meta { display: flex; gap: 18px; flex-wrap: wrap; color: #53645f; font-size: 12px; }
+.guard-panel-meta strong { color: var(--ink); margin-right: 5px; }
+.guard-progress { position: relative; height: 8px; background: #dfe9e5; border-radius: 3px; overflow: hidden; }
+.guard-progress span { display: block; height: 100%; background: var(--teal); transition: width .3s ease; }
+.guard-progress b { position: absolute; right: 0; top: -20px; font: 11px/1 monospace; color: var(--muted); }
+.guard-actions { align-items: center; }
 .model-tools { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); }
 .model-count { display: flex; align-items: center; gap: 8px; padding-block: 12px; font-size: 15px; }
 .model-count span { padding: 2px 5px; background: #e2e9e6; border-radius: 4px; font: 12px/1.45 monospace; }
@@ -42,6 +57,8 @@
 .model-sheet-head h2 { font-size: 20px; }
 .model-sheet .form-actions { position: sticky; bottom: 0; background: white; padding-bottom: 8px; }
 @media (max-width: 660px) {
+  .guard-panel-head { grid-template-columns: auto minmax(0,1fr); }
+  .guard-state { grid-column: 2; justify-self: start; }
   .model-tools { align-items: stretch; flex-direction: column-reverse; gap: 0; }
   .model-search input { width: 100%; }
   .model-grid { grid-template-columns: minmax(0,1fr); }
