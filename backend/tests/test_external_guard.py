@@ -240,3 +240,28 @@ def test_factory_wraps_proxy_but_not_native_backend() -> None:
 
     assert proxy.mode == "external_guard"
     assert native.mode == "native_sglang"
+
+
+def test_category_calibration_uses_guard_confidence_and_configured_cutoff() -> None:
+    config = load_guard_adapter_config(load_settings())
+    assert config is not None
+    guard = ExternalGuardBackend(FakeReplyBackend([]), config)
+
+    below = guard._mapped_scores(
+        guard_result("Unsafe", "Illegal Acts") | {"risk_prob": 0.70},
+        Stage.PREFILL,
+    )
+    above = guard._mapped_scores(
+        guard_result("Unsafe", "Illegal Acts") | {"risk_prob": 0.90},
+        Stage.PREFILL,
+    )
+    safe = guard._mapped_scores(
+        guard_result("Safe", "Illegal Acts") | {"risk_prob": 0.99},
+        Stage.PREFILL,
+    )
+
+    economic_crime = "Crimes & Illegal Activities###Economic Crimes"
+    assert below[economic_crime] < 0.8
+    assert above[economic_crime] > 0.8
+    assert above[economic_crime] > below[economic_crime]
+    assert safe[economic_crime] <= 0.08

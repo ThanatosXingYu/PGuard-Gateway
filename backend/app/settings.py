@@ -90,10 +90,41 @@ class GuardRuntimeSettings(BaseModel):
     session_ttl_seconds: int = Field(900, ge=30, le=86400)
 
 
+class GuardScoreRange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    low: float = Field(ge=0, le=1)
+    high: float = Field(ge=0, le=1)
+
+    @model_validator(mode="after")
+    def validate_order(self) -> "GuardScoreRange":
+        if self.high < self.low:
+            raise ValueError("guard calibration range high must be >= low")
+        return self
+
+
+class GuardConfidenceCalibration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    default_cutoff: float = Field(default=0.8, ge=0, le=1)
+    safe_range: GuardScoreRange
+    controversial_range: GuardScoreRange
+    unsafe_below_cutoff_range: GuardScoreRange
+    unsafe_at_or_above_cutoff_range: GuardScoreRange
+    category_cutoffs: dict[str, float] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def validate_cutoffs(self) -> "GuardConfidenceCalibration":
+        if any(not 0 <= cutoff <= 1 for cutoff in self.category_cutoffs.values()):
+            raise ValueError("guard category cutoffs must be between 0 and 1")
+        return self
+
+
 class GuardMappingSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     severity_scores: dict[str, float]
+    confidence_calibration: GuardConfidenceCalibration | None = None
     query_categories: dict[str, str]
     response_categories: dict[str, str]
 

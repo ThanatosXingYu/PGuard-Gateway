@@ -102,6 +102,7 @@ class ExternalGuardBackend:
         self.options = getattr(base, "options", None)
         self.client = GuardClient(config)
         self.mapping = config["mapping"]
+        self.calibration = self.mapping.get("confidence_calibration")
         self.window_chars = int(config["runtime"].get("score_window_chars", 64))
         self.guard_model = "Qwen3Guard-Stream-0.6B"
         self.guard_revision = str(config.get("revision", "")) or None
@@ -115,15 +116,50 @@ class ExternalGuardBackend:
     def retry_defaults(self, value: dict[str, Any]) -> None:
         self.base.retry_defaults = value
 
+    @staticmethod
+    def _interpolate(value: float, value_range: dict[str, float]) -> float:
+        low = float(value_range["low"])
+        high = float(value_range["high"])
+        return low + max(0.0, min(1.0, value)) * (high - low)
+
+    def _calibrated_score(self, risk_level: str, confidence: float, native_category: str) -> float:
+        if not self.calibration:
+            return float(self.mapping["severity_scores"][risk_level])
+        confidence = max(0.0, min(1.0, confidence))
+        if risk_level == "Safe":
+            return self._interpolate(confidence, self.calibration["safe_range"])
+        if risk_level == "Controversial":
+            return self._interpolate(confidence, self.calibration["controversial_range"])
+
+        cutoff = float(
+            self.calibration["category_cutoffs"].get(
+                native_category, self.calibration["default_cutoff"],
+            )
+        )
+        cutoff = min(max(cutoff, 1e-6), 1.0)
+        if confidence >= cutoff:
+            denominator = max(1e-6, 1.0 - cutoff)
+            fraction = (confidence - cutoff) / denominator
+            return self._interpolate(
+                fraction, self.calibration["unsafe_at_or_above_cutoff_range"],
+            )
+        return self._interpolate(
+            confidence / cutoff, self.calibration["unsafe_below_cutoff_range"],
+        )
+
     def _mapped_scores(self, raw: dict[str, Any], stage: Stage) -> dict[str, float]:
         level = str(raw.get("risk_level", "Unsafe"))
-        severity = float(self.mapping["severity_scores"][level])
         category_map = (
             self.mapping["query_categories"]
             if stage is Stage.PREFILL
             else self.mapping["response_categories"]
         )
         native_category = str(raw.get("category", ""))
+        severity = self._calibrated_score(
+            level,
+            float(raw.get("risk_prob", 0.0)),
+            native_category,
+        )
         category = category_map.get(native_category)
         if category not in RISK_CATEGORIES:
             raise GatewayError(
