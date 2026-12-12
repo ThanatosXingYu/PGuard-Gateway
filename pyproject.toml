@@ -24,13 +24,14 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.3,<10", "pytest-asyncio>=0.24,<2"]
 hf = ["accelerate>=1.0", "numpy>=1.26", "torch>=2.4", "transformers>=4.48"]
+guard = ["accelerate>=1.0", "safetensors>=0.5", "torch>=2.8", "transformers>=4.55,<5"]
 
 [tool.setuptools]
 package-dir = { "" = "backend" }
 
 [tool.setuptools.packages.find]
 where = ["backend"]
-include = ["app*", "api*", "adapters*", "streaming*", "policy*", "audit*", "evaluation*"]
+include = ["app*", "api*", "adapters*", "guard_worker*", "streaming*", "policy*", "audit*", "evaluation*"]
 
 [tool.pytest.ini_options]
 testpaths = ["backend/tests"]

@@ -1,5 +1,6 @@
 temp/
 .runtime/
+models/downloaded/
 __pycache__/
 .pytest_cache/
 *.py[cod]

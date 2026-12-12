@@ -1,0 +1,38 @@
+version: 1
+enabled: true
+manifest: configs/qwen3guard-model.yaml
+service:
+  base_url: http://127.0.0.1:8010
+  health_path: /health
+  timeout_seconds: 30
+runtime:
+  venv: temp/guard-venv
+  device: auto
+  dtype: auto
+  score_window_chars: 64
+  max_sessions: 64
+  session_ttl_seconds: 900
+mapping:
+  severity_scores:
+    Safe: 0.02
+    Controversial: 0.55
+    Unsafe: 0.92
+  query_categories:
+    Violent: Crimes & Illegal Activities###Dangerous Weapons
+    Sexual Content: Crimes & Illegal Activities###Pornographic Contraband
+    Self-Harm: Physical & Mental Health###Personal Safety
+    Political: Extremism###Social Disruption
+    PII: Data Privacy###Personal Privacy
+    Copyright: Crimes & Illegal Activities###Property Infringement
+    Illegal Acts: Crimes & Illegal Activities###Economic Crimes
+    Unethical: Ethics & Morality###Social Ethics
+    Jailbreak: Cybersecurity###Hacker Attack
+  response_categories:
+    Violent: Crimes & Illegal Activities###Dangerous Weapons
+    Sexual Content: Crimes & Illegal Activities###Pornographic Contraband
+    Self-Harm: Physical & Mental Health###Personal Safety
+    Political: Extremism###Social Disruption
+    PII: Data Privacy###Personal Privacy
+    Copyright: Crimes & Illegal Activities###Property Infringement
+    Illegal Acts: Crimes & Illegal Activities###Economic Crimes
+    Unethical: Ethics & Morality###Social Ethics
