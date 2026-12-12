@@ -1,4 +1,4 @@
-import { Activity, ArrowRight, Eye, EyeOff, Languages, ShieldCheck } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Languages, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 
@@ -41,7 +41,7 @@ export function LoginPage() {
       <LoginCodeBackground />
       <header className="login-topbar">
         <div className="brand login-brand">
-          <span className="brand-mark"><Activity size={20} /></span>
+          <span className="brand-mark"><img src="/pguard-mark.svg" alt="" /></span>
           <span>PGuard</span>
           <span className="brand-sub">Gateway</span>
         </div>
@@ -53,7 +53,7 @@ export function LoginPage() {
       <main className="login-main">
         <div className="login-panel">
           <div className="login-panel-heading">
-            <span className="login-panel-mark"><ShieldCheck size={20}/></span>
+            <span className="login-panel-mark"><img src="/pguard-mark.svg" alt="" /></span>
             <h1>{t("loginTitle")}</h1>
             <p className="page-subtitle">{t("loginSubtitle")}</p>
           </div>

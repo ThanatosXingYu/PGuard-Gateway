@@ -1,5 +1,4 @@
 import {
-  Activity,
   Beaker,
   BookOpen,
   Cpu,
@@ -107,9 +106,7 @@ export function Shell() {
   function brand() {
     return (
       <div className="desk-brand">
-        <b>
-          <Activity size={22} />
-        </b>
+        <b><img src="/pguard-mark.svg" alt="" /></b>
         <span>
           PGuard <small>Gateway</small>
         </span>

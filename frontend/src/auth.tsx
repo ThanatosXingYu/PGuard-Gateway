@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { Activity, LoaderCircle } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useI18n } from "./i18n";
 
 type AuthContextValue = {
@@ -96,7 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return <AuthContext.Provider value={value}>{checking ? (
     <div className="session-check" role="status" aria-live="polite">
-      <span className="session-check-mark"><Activity size={20}/></span>
+      <span className="session-check-mark"><img src="/pguard-mark.svg" alt="" /></span>
       <LoaderCircle className="spin" size={18}/>
       <span>{language === "zh" ? "正在恢复会话…" : "Restoring session…"}</span>
     </div>

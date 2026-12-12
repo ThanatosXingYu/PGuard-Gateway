@@ -39,14 +39,14 @@
   display: grid;
   place-items: center;
   border-radius: 7px;
-  background: #d9f1e8;
-  color: #146753;
+  overflow: hidden;
 }
 .desk-brand b {
   width: 36px;
   height: 36px;
   flex: none;
 }
+.desk-brand b img { display: block; width: 100%; height: 100%; }
 .desk-brand span {
   font-weight: 720;
   font-size: 18px;
@@ -134,8 +134,19 @@
 .rail .desk-side .desk-nav a.active::after {
   display: none;
 }
-.rail .desk-side-head { justify-content: center; padding: 14px 0 4px; }
-.rail .desk-side-head .desk-brand { display: none; }
+.rail .desk-side-head {
+  flex-direction: column-reverse;
+  justify-content: center;
+  gap: 8px;
+  min-height: 96px;
+  padding: 10px 0 6px;
+}
+.rail .desk-side-head .desk-brand {
+  justify-content: center;
+  width: 100%;
+  height: 36px;
+  padding: 0;
+}
 .rail .desk-side .desk-nav a { justify-content: center; padding-inline: 0; }
 .rail .desk-side .desk-group { border-top-color: #2a3532; }
 .rail-tooltip {
