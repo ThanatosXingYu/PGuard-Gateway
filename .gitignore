@@ -1,6 +1,7 @@
 temp/
 .runtime/
 models/downloaded/
+AGENTS.md
 __pycache__/
 .pytest_cache/
 *.py[cod]
