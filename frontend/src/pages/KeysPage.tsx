@@ -7,6 +7,7 @@ import {
   KeyRound,
   Pencil,
   Plus,
+  RotateCw,
   Search,
   ShieldCheck,
   Trash2,
@@ -69,7 +70,7 @@ function KeyEditorDialog({
     editing?.scopes ?? ["chat", "responses", "messages"],
   );
   const [days, setDays] = useState(editing ? expiryDays(editing.expires_at) : 90);
-  const [perMinute, setPerMinute] = useState(editing?.requests_per_minute ?? 60);
+  const [perMinute, setPerMinute] = useState(editing?.requests_per_minute ?? 0);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -79,7 +80,7 @@ function KeyEditorDialog({
   const create = useMutation({
     mutationFn: () => api.issueApplication({
       name: label.trim(),
-      backend_id: model,
+      backend_id: model || null,
       policy_id: policy,
       scopes,
       expires_at: days > 0
@@ -150,7 +151,7 @@ function KeyEditorDialog({
             <h2 id="key-editor-title">{editing ? w("编辑密钥设置", "Edit key settings") : w("创建应用密钥", "Create application key")}</h2>
             <p>{editing
               ? w("模型和策略绑定保持不变，只修改生命周期与权限。", "The model and policy binding remain fixed; update lifecycle and permissions only.")
-              : w("为应用固定模型与策略，并设置可审计的访问边界。", "Bind an application to a model and policy with auditable access limits.")}</p>
+              : w("选择固定模型，或允许该密钥调用所有已配置模型。策略与访问边界保持可审计。", "Bind one model or allow the key to call every configured model, with an auditable policy and access boundary.")}</p>
           </div>
         </div>
         <button className="icon-button" aria-label={w("关闭", "Close")} onClick={onClose}><X size={18}/></button>
@@ -166,8 +167,8 @@ function KeyEditorDialog({
               onChange={(event) => setPerMinute(Number(event.target.value))} />
           </label>
           <label>{w("绑定模型", "Bound model")}
-            <select required disabled={Boolean(editing)} value={model} onChange={(event) => setModel(event.target.value)}>
-              <option value="">{w("选择模型", "Choose a model")}</option>
+            <select disabled={Boolean(editing)} value={model} onChange={(event) => setModel(event.target.value)}>
+              <option value="">{w("所有模型（不限制）", "All models (unrestricted)")}</option>
               {eligibleModels.map((item) => <option value={item.backend_id} key={item.backend_id}>{name(item.label)}</option>)}
             </select>
           </label>
@@ -203,7 +204,7 @@ function KeyEditorDialog({
         {error && <div className="error-box" role="alert">{error}</div>}
         <footer className="key-dialog-actions">
           <button type="button" className="button" onClick={onClose}>{w("取消", "Cancel")}</button>
-          <button className="button primary" disabled={pending || !label.trim() || !scopes.length || (!editing && (!model || !policy))}>
+          <button className="button primary" disabled={pending || !label.trim() || !scopes.length || (!editing && !policy)}>
             {pending ? w("正在保存…", "Saving…") : editing ? w("保存设置", "Save settings") : w("创建密钥", "Create key")}
           </button>
         </footer>
@@ -234,7 +235,7 @@ function SecretDialog({ value, onClose }: { value: (ApplicationKey & { key: stri
       <header className="key-dialog-head">
         <div>
           <span className="key-dialog-mark key-dialog-mark-success"><ShieldCheck size={18}/></span>
-          <div><h2>{w("密钥已创建", "Key created")}</h2><p>{w("完整密钥只显示这一次。", "The complete key is shown only once.")}</p></div>
+          <div><h2>{value?.rotated_from ? w("新密钥已生成", "Replacement key created") : w("密钥已创建", "Key created")}</h2><p>{w("完整密钥只显示这一次。", "The complete key is shown only once.")}</p></div>
         </div>
         <button className="icon-button" aria-label={w("关闭", "Close")} onClick={onClose}><X size={18}/></button>
       </header>
@@ -297,6 +298,60 @@ function RevokeDialog({
   );
 }
 
+function RotateDialog({
+  target,
+  onClose,
+  onRotated,
+}: {
+  target: ApplicationKey | null;
+  onClose: () => void;
+  onRotated: (key: ApplicationKey & {key: string}) => void;
+}) {
+  const { w } = useWords();
+  const queryClient = useQueryClient();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [reason, setReason] = useState("Scheduled rotation");
+  useEffect(() => {
+    if (target) {
+      setReason("Scheduled rotation");
+      dialog.current?.showModal();
+    } else {
+      dialog.current?.close();
+    }
+  }, [target]);
+  const rotate = useMutation({
+    mutationFn: () => api.rotateApplication(target!.id, reason),
+    onSuccess: (key) => {
+      void queryClient.invalidateQueries({queryKey: ["applications"]});
+      onRotated(key);
+    },
+  });
+  return (
+    <dialog ref={dialog} className="key-dialog" onCancel={(event) => { event.preventDefault(); onClose(); }}>
+      <header className="key-dialog-head">
+        <div>
+          <span className="key-dialog-mark"><RotateCw size={18}/></span>
+          <div><h2>{w("轮换密钥", "Rotate key")}</h2><p>{target?.name}</p></div>
+        </div>
+        <button className="icon-button" aria-label={w("关闭", "Close")} onClick={onClose}><X size={18}/></button>
+      </header>
+      <div className="stack">
+        <p>{w("系统会保留原密钥的模型、策略、协议和限额，立即撤销旧密钥并生成一条新密钥。", "The model, policy, scopes and limits are copied. The old key is revoked immediately and a new key is issued.")}</p>
+        <label>{w("轮换原因", "Rotation reason")}
+          <input required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} />
+        </label>
+        {rotate.isError && <div className="error-box" role="alert">{rotate.error.message}</div>}
+      </div>
+      <footer className="key-dialog-actions">
+        <button className="button" onClick={onClose}>{w("取消", "Cancel")}</button>
+        <button className="button primary" disabled={rotate.isPending || !reason.trim()} onClick={() => rotate.mutate()}>
+          <RotateCw size={14}/>{rotate.isPending ? w("正在轮换…", "Rotating…") : w("确认轮换", "Rotate key")}
+        </button>
+      </footer>
+    </dialog>
+  );
+}
+
 export function KeysPage() {
   const { w, name } = useWords();
   const queryClient = useQueryClient();
@@ -305,6 +360,7 @@ export function KeysPage() {
   const [editor, setEditor] = useState<EditorState>(null);
   const [secret, setSecret] = useState<(ApplicationKey & { key: string }) | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ApplicationKey | null>(null);
+  const [rotateTarget, setRotateTarget] = useState<ApplicationKey | null>(null);
   const [copiedUrl, setCopiedUrl] = useState("");
   const prefs = useQuery({ queryKey: ["preferences"], queryFn: api.preferences });
   const models = useQuery({ queryKey: ["backends"], queryFn: api.backends });
@@ -324,7 +380,7 @@ export function KeysPage() {
   };
   const visibleKeys = useMemo(() => keys.filter((item) => {
     if (filter !== "all" && item.status !== filter) return false;
-    const haystack = `${item.name} ${item.id} ${item.model_id ?? ""} ${item.backend_id} ${item.policy_id}`.toLowerCase();
+    const haystack = `${item.name} ${item.id} ${item.model_id ?? ""} ${item.backend_id ?? "all models"} ${item.policy_id}`.toLowerCase();
     return !query.trim() || haystack.includes(query.trim().toLowerCase());
   }), [keys, filter, query]);
 
@@ -418,7 +474,7 @@ export function KeysPage() {
                   {expiresSoon && <span className="key-status key-status-expiring">{w("即将过期", "Expiring soon")}</span>}
                 </div>
                 <div className="key-binding">
-                  <span><small>{w("模型", "Model")}</small><strong>{name(item.model_id || item.backend_id)}</strong></span>
+                  <span><small>{w("模型", "Model")}</small><strong>{item.backend_id ? name(item.model_id || item.backend_id) : w("所有模型", "All models")}</strong></span>
                   <span><small>{w("策略", "Policy")}</small><strong>{name(item.policy_id)}</strong></span>
                   <span><small>{w("协议", "Protocols")}</small><strong>{item.scopes.join(" · ")}</strong></span>
                   <span><small>{w("每分钟限额", "Per-minute limit")}</small><strong>{item.requests_per_minute || w("不限", "Unlimited")}</strong></span>
@@ -427,6 +483,12 @@ export function KeysPage() {
                   <span><small>{w("创建", "Created")}</small>{formatDate(item.created_at)}</span>
                   <span><small>{w("最后使用", "Last used")}</small>{formatDate(item.last_used_at)}</span>
                   <span><small>{w("到期", "Expires")}</small>{formatDate(item.expires_at)}</span>
+                </div>
+                <div className="key-usage">
+                  <span><small>{w("累计调用", "Total calls")}</small><strong>{item.total_requests}</strong></span>
+                  <span><small>{w("今日调用", "Calls today")}</small><strong>{item.requests_today}</strong></span>
+                  <span><small>{w("鉴权拒绝率", "Auth rejection rate")}</small><strong>{(item.failure_rate * 100).toFixed(1)}%</strong></span>
+                  <span><small>{w("最近使用 IP", "Last used IP")}</small><strong className="mono">{item.last_ip || "—"}</strong></span>
                 </div>
                 {item.revoke_reason && <p className="key-revoke-reason">{w("撤销原因", "Revoke reason")}: {item.revoke_reason}</p>}
               </div>
@@ -440,6 +502,8 @@ export function KeysPage() {
                 </button>
                 {item.status === "active" && <button className="icon-button danger-icon" title={w("撤销", "Revoke")} aria-label={w("撤销", "Revoke")}
                   onClick={() => setRevokeTarget(item)}><Trash2 size={15}/></button>}
+                {item.status === "active" && <button className="icon-button" title={w("轮换密钥", "Rotate key")} aria-label={w("轮换密钥", "Rotate key")}
+                  onClick={() => setRotateTarget(item)}><RotateCw size={15}/></button>}
               </div>
             </article>;
           })}
@@ -457,6 +521,10 @@ export function KeysPage() {
       />}
       <SecretDialog value={secret} onClose={() => setSecret(null)} />
       <RevokeDialog target={revokeTarget} onClose={() => setRevokeTarget(null)} onRevoked={refreshKeys} />
+      <RotateDialog target={rotateTarget} onClose={() => setRotateTarget(null)} onRotated={(key) => {
+        setRotateTarget(null);
+        setSecret(key);
+      }} />
     </div>
   );
 }

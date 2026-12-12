@@ -53,7 +53,7 @@ export type Preferences = {
 export type ApplicationScope = "chat" | "responses" | "messages";
 export type ApplicationBinding = {
   name: string;
-  backend_id: string;
+  backend_id?: string | null;
   policy_id: string;
   scopes?: ApplicationScope[];
   expires_at?: string | null;
@@ -61,15 +61,23 @@ export type ApplicationBinding = {
 };
 export type ApplicationKey = ApplicationBinding & {
   id: string;
+  backend_id: string | null;
   model_id: string | null;
   scopes: ApplicationScope[];
   requests_per_minute: number;
   status: "active" | "expired" | "revoked";
   created_at?: string | null;
   last_used_at?: string | null;
+  last_ip?: string | null;
+  total_requests: number;
+  total_rejections: number;
+  requests_today: number;
+  rejections_today: number;
+  failure_rate: number;
   expires_at?: string | null;
   revoked_at?: string | null;
   revoke_reason?: string | null;
+  rotated_from?: string | null;
 };
 
 export class ApiError extends Error {
@@ -137,6 +145,11 @@ export const api = {
     request<ApplicationKey>(`/api/applications/${encodeURIComponent(id)}`, {
       method: "PATCH",
       body: JSON.stringify(data),
+    }),
+  rotateApplication: (id: string, reason: string) =>
+    request<ApplicationKey & {key: string}>(`/api/applications/${encodeURIComponent(id)}/rotate`, {
+      method: "POST",
+      body: JSON.stringify({reason}),
     }),
   backendCredential: (id: string) => request<{api_key: string}>(
     `/api/backends/${encodeURIComponent(id)}/credential`,

@@ -825,6 +825,16 @@
 .key-binding strong { overflow-wrap: anywhere; font-size: 12px; }
 .key-lifecycle { display: flex; gap: 8px 18px; flex-wrap: wrap; color: #43534d; font-size: 11px; }
 .key-lifecycle > span { display: grid; gap: 2px; }
+.key-usage {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #edf1ef;
+}
+.key-usage > span { display: grid; gap: 3px; min-width: 0; }
+.key-usage small { color: var(--muted); font-size: 10px; }
+.key-usage strong { overflow-wrap: anywhere; color: #293d36; font-size: 12px; font-variant-numeric: tabular-nums; }
 .key-card-actions { display: flex; align-items: flex-start; gap: 7px; }
 .danger-icon { color: var(--red); border-color: #dfb9b4; }
 .danger-icon:hover { color: #8d3028; border-color: #c9847b; background: #fff3f1; }
@@ -1029,6 +1039,7 @@
   .key-metrics,
   .audit-filter-grid,
   .key-binding { grid-template-columns: 1fr; }
+  .key-usage { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .audit-more-filters { display: inline-flex; justify-self: start; }
   .audit-advanced-filters { display: none; grid-column: 1/-1; }
   .audit-advanced-filters.expanded {
