@@ -292,10 +292,43 @@ input:disabled, textarea:disabled, select:disabled {
 .toolbar .field { min-width: 155px; flex: 1; }
 .evaluation-launcher {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 160px auto;
+  grid-template-columns: repeat(3, minmax(150px, 1fr));
   align-items: end;
   gap: 12px;
 }
+.evaluation-launcher .button { justify-self: start; }
+.evaluation-purpose {
+  display: grid;
+  grid-template-columns: auto minmax(180px, .7fr) minmax(0, 1.3fr);
+  align-items: start;
+  gap: 14px;
+  padding: 17px 18px;
+  border: 1px solid #c9dcd5;
+  border-radius: var(--radius);
+  background: #f4f9f7;
+}
+.evaluation-purpose-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid #bad5cc;
+  border-radius: 7px;
+  background: #fff;
+  color: #0d705d;
+}
+.evaluation-purpose h2 { font-size: 15px; }
+.evaluation-purpose p { margin-top: 5px; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.evaluation-purpose-points { display: grid; gap: 8px; }
+.evaluation-purpose-points span {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: #40534c;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.evaluation-purpose-points svg { flex: none; margin-top: 1px; color: #0d705d; }
 .switch {
   display: inline-flex;
   align-items: center;
@@ -671,6 +704,9 @@ td.mono, .mono {
   .workbench-inspector { position: static; grid-template-columns: repeat(2, minmax(0,1fr)); }
   .grid.metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .system-grid { grid-template-columns: 1fr; }
+  .evaluation-launcher { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .evaluation-purpose { grid-template-columns: auto minmax(0, 1fr); }
+  .evaluation-purpose-points { grid-column: 2; }
 }
 
 @media (max-width: 760px) {
@@ -682,6 +718,8 @@ td.mono, .mono {
   .panel-head { margin-bottom: 12px; }
   .workbench-inspector { grid-template-columns: 1fr; }
   .evaluation-launcher { grid-template-columns: 1fr; }
+  .evaluation-purpose { grid-template-columns: 1fr; }
+  .evaluation-purpose-points { grid-column: auto; }
   .system-tile { grid-template-columns: auto minmax(0,1fr); }
   .system-tile > .inline { grid-column: 2; }
   .overview-desktop-table { display: none; }

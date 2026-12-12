@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
-import { FileText, Search, X } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Copy, Download, FileText, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
@@ -15,19 +15,43 @@ export function RequestsPage() {
   const [paramsFromLink, setParamsFromLink] = useSearchParams();
   const [search, setSearch] = useState("");
   const [action, setAction] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [mode, setMode] = useState("");
+  const [status, setStatus] = useState("");
+  const [policy, setPolicy] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [sort, setSort] = useState("newest");
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
+  const [deleteIds, setDeleteIds] = useState<string[] | null>(null);
   const selected = paramsFromLink.get("id");
   const dialog = useRef<HTMLDialogElement>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
+  const queryClient = useQueryClient();
   const [page, setPage] = useState(0);
   const preferences = useQuery({ queryKey: ["preferences"], queryFn: api.preferences });
+  const taxonomy = useQuery({ queryKey: ["taxonomy"], queryFn: api.taxonomy });
+  const policies = useQuery({ queryKey: ["policies"], queryFn: api.policies });
   const pageSize = preferences.data?.request_page_size ?? 20;
   const params = new URLSearchParams();
   if (search) params.set("q", search);
   if (action) params.set("action", action);
+  if (categoryFilter) params.set("category", categoryFilter);
+  if (mode) params.set("mode", mode);
+  if (status) params.set("status", status);
+  if (policy) params.set("policy_id", policy);
+  if (dateFrom) params.set("date_from", new Date(`${dateFrom}T00:00:00`).toISOString());
+  if (dateTo) params.set("date_to", new Date(`${dateTo}T23:59:59.999`).toISOString());
+  params.set("sort", sort);
   params.set("limit", String(pageSize));
   params.set("offset", String(page * pageSize));
   const suffix = params.toString() ? "?" + params.toString() : "";
-  const list = useQuery({ queryKey: ["requests", search, action, page, pageSize], queryFn: () => api.requests(suffix) });
+  const list = useQuery({
+    queryKey: ["requests", search, action, categoryFilter, mode, status, policy, dateFrom, dateTo, sort, page, pageSize],
+    queryFn: () => api.requests(suffix),
+  });
   const detail = useQuery({
     queryKey: ["request", selected],
     queryFn: () => api.requestDetail(selected!),
@@ -35,6 +59,19 @@ export function RequestsPage() {
   });
   const current: RequestRecord | undefined = detail.data ?? list.data?.items.find((item) => item.request_id === selected);
   const total = list.data?.total ?? 0;
+  const remove = useMutation({
+    mutationFn: api.deleteRequests,
+    onSuccess: (_, ids) => {
+      setSelectedRows((currentRows) => {
+        const next = new Set(currentRows);
+        ids.forEach((id) => next.delete(id));
+        return next;
+      });
+      if (selected && ids.includes(selected)) select(null);
+      setDeleteIds(null);
+      void queryClient.invalidateQueries({ queryKey: ["requests"] });
+    },
+  });
   useEffect(() => {
     const sheet = dialog.current;
     if (selected && sheet && !sheet.open) sheet.showModal();
@@ -54,6 +91,60 @@ export function RequestsPage() {
     }, {replace: true});
   }
 
+  function askDelete(ids: string[]) {
+    if (!ids.length) return;
+    setDeleteIds(ids);
+  }
+
+  function toggleRow(id: string) {
+    setSelectedRows((currentRows) => {
+      const next = new Set(currentRows);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function togglePage() {
+    const ids = list.data?.items.map((item) => item.request_id) ?? [];
+    const allSelected = ids.length > 0 && ids.every((id) => selectedRows.has(id));
+    setSelectedRows((currentRows) => {
+      const next = new Set(currentRows);
+      ids.forEach((id) => allSelected ? next.delete(id) : next.add(id));
+      return next;
+    });
+  }
+
+  async function copyId(value: string) {
+    await navigator.clipboard.writeText(value);
+  }
+
+  function downloadJson(record: RequestRecord) {
+    const blob = new Blob([JSON.stringify(record, null, 2)], {type: "application/json"});
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${record.request_id}.json`;
+    anchor.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  useEffect(() => {
+    setSelectedRows(new Set());
+  }, [search, action, categoryFilter, mode, status, policy, dateFrom, dateTo, sort, page]);
+
+  useEffect(() => {
+    if (deleteIds) deleteDialog.current?.showModal();
+    else deleteDialog.current?.close();
+  }, [deleteIds]);
+
+  const categories = [...new Set(
+    taxonomy.data?.dimensions.flatMap((dimension) => dimension.categories) ?? [],
+  )];
+  const filterActive = Boolean(
+    search || action || categoryFilter || mode || status || policy || dateFrom || dateTo || sort !== "newest",
+  );
+
   return (
     <div className="page listing-page">
       <header className="page-head">
@@ -61,56 +152,140 @@ export function RequestsPage() {
           <h1>{t("requests")}</h1>
           <p className="page-subtitle">{t("requestsSubtitle")}</p>
         </div>
+        <span className="audit-immutable-note">
+          {w("审计记录不可编辑，删除操作会永久移除记录。", "Audit records are immutable; deletion permanently removes the record.")}
+        </span>
       </header>
 
       <div>
         <div className="stack">
           <Panel title={t("requestHistory")} aside={<span>{list.data?.items.length ?? 0} / {total}</span>}>
-            <div className="toolbar request-filters">
-              <div className="field" style={{ flex: 2 }}>
-                <label>{t("filterId")}</label>
-                <div className="search-control"><Search size={15} /><input value={search} onChange={(event) => { setPage(0); setSearch(event.target.value); }} placeholder="req_..." /></div>
+            <div className="audit-filter-grid request-filters">
+              <div className="field audit-search-field">
+                <label>{w("搜索", "Search")}</label>
+                <div className="search-control"><Search size={15} /><input value={search}
+                  onChange={(event) => { setPage(0); setSearch(event.target.value); }}
+                  placeholder={w("请求 ID、模型、后端或策略", "Request ID, model, backend or policy")} /></div>
               </div>
               <div className="field">
                 <label>{t("action")}</label>
                 <select value={action} onChange={(event) => { setPage(0); setAction(event.target.value); }}>
                   <option value="">{t("allActions")}</option>
                   <option value="terminate">{value("terminate")}</option>
+                  <option value="replace">{value("replace")}</option>
+                  <option value="escalate">{value("escalate")}</option>
                   <option value="review">{value("review")}</option>
                   <option value="flag">{value("flag")}</option>
                   <option value="pass">{value("pass")}</option>
                 </select>
               </div>
-              {(search || action) && <button className="button" onClick={() => { setSearch(""); setAction(""); setPage(0); }}>
+              <button type="button" className="button audit-more-filters" aria-expanded={showAdvancedFilters}
+                onClick={() => setShowAdvancedFilters((current) => !current)}>
+                <SlidersHorizontal size={14}/>{w("更多筛选", "More filters")}
+              </button>
+              <div className={`audit-advanced-filters${showAdvancedFilters ? " expanded" : ""}`}>
+              <div className="field">
+                <label>{t("risk")}</label>
+                <select value={categoryFilter} onChange={(event) => { setPage(0); setCategoryFilter(event.target.value); }}>
+                  <option value="">{w("全部风险类别", "All risk categories")}</option>
+                  {categories.map((item) => <option value={item} key={item}>{category(item)}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label>{t("securityMode")}</label>
+                <select value={mode} onChange={(event) => { setPage(0); setMode(event.target.value); }}>
+                  <option value="">{w("全部模式", "All modes")}</option>
+                  {["external_guard", "native_sglang", "hf_local", "mock_native", "proxy"].map((item) =>
+                    <option value={item} key={item}>{value(item)}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label>{t("statusLabel")}</label>
+                <select value={status} onChange={(event) => { setPage(0); setStatus(event.target.value); }}>
+                  <option value="">{w("全部状态", "All statuses")}</option>
+                  {["completed", "blocked", "client_cancelled", "output_limit", "protection_failed", "upstream_timeout", "upstream_disconnected"].map((item) =>
+                    <option value={item} key={item}>{value(item)}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label>{t("policy")}</label>
+                <select value={policy} onChange={(event) => { setPage(0); setPolicy(event.target.value); }}>
+                  <option value="">{w("全部策略", "All policies")}</option>
+                  {policies.data?.policies.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
+                </select>
+              </div>
+              <div className="field">
+                <label>{w("开始日期", "From date")}</label>
+                <input type="date" value={dateFrom} onChange={(event) => { setPage(0); setDateFrom(event.target.value); }} />
+              </div>
+              <div className="field">
+                <label>{w("结束日期", "To date")}</label>
+                <input type="date" value={dateTo} onChange={(event) => { setPage(0); setDateTo(event.target.value); }} />
+              </div>
+              <div className="field">
+                <label>{w("排序", "Sort")}</label>
+                <select value={sort} onChange={(event) => { setPage(0); setSort(event.target.value); }}>
+                  <option value="newest">{w("最新优先", "Newest first")}</option>
+                  <option value="oldest">{w("最早优先", "Oldest first")}</option>
+                  <option value="latency">{w("延迟最高", "Highest latency")}</option>
+                </select>
+              </div>
+              </div>
+              {filterActive && <button className="button audit-clear" onClick={() => {
+                setSearch(""); setAction(""); setCategoryFilter(""); setMode("");
+                setStatus(""); setPolicy(""); setDateFrom(""); setDateTo(""); setSort("newest"); setPage(0);
+              }}>
                 <X size={14}/>{w("清除筛选", "Clear filters")}
               </button>}
             </div>
+            {selectedRows.size > 0 && <div className="audit-selection-bar">
+              <span>{w(`已选择 ${selectedRows.size} 条记录`, `${selectedRows.size} selected`)}</span>
+              <button className="button danger" onClick={() => askDelete([...selectedRows])}>
+                <Trash2 size={14}/>{w("删除所选", "Delete selected")}
+              </button>
+              <button className="button" onClick={() => setSelectedRows(new Set())}>{w("取消选择", "Clear selection")}</button>
+            </div>}
             {list.isError && <div className="error-box" role="alert">
               {w("无法读取请求记录，请重试。", "Request records could not be loaded. Try again.")}
               <button className="button" onClick={() => void list.refetch()}>{w("重试", "Retry")}</button>
             </div>}
             <div className="request-mobile-list">
               {list.data?.items.map((item) => (
-                <button type="button" className="request-mobile-card" key={item.request_id} onClick={() => select(item.request_id)}>
-                  <span className="request-mobile-top">
-                    <span className="mono">{item.request_id.slice(0, 12)}</span>
-                    <span className="inline"><StatusDot status={item.status}/>{value(item.status)}</span>
-                  </span>
-                  <span className="request-mobile-meta">
-                    <span>{shortTime(item.created_at)}</span>
-                    <span>{value(item.mode)}</span>
-                    <span>{item.category ? category(item.category) : w("无风险命中", "No risk matched")}</span>
-                    <span>{formatScore(item.score)}</span>
-                  </span>
-                </button>
+                <div className="request-mobile-card" key={item.request_id}>
+                  <input type="checkbox" checked={selectedRows.has(item.request_id)}
+                    aria-label={w(`选择请求 ${item.request_id}`, `Select request ${item.request_id}`)}
+                    onChange={() => toggleRow(item.request_id)} />
+                  <button type="button" className="request-mobile-open" onClick={() => select(item.request_id)}>
+                    <span className="request-mobile-top">
+                      <span className="mono">{item.request_id.slice(0, 12)}</span>
+                      <span className="inline"><StatusDot status={item.status}/>{value(item.status)}</span>
+                    </span>
+                    <span className="request-mobile-meta">
+                      <span>{shortTime(item.created_at)}</span>
+                      <span>{value(item.mode)}</span>
+                      <span>{item.category ? category(item.category) : w("无风险命中", "No risk matched")}</span>
+                      <span>{formatScore(item.score)}</span>
+                    </span>
+                  </button>
+                </div>
               ))}
             </div>
             <div className="table-wrap request-desktop-table">
               <table>
-                <thead><tr><th>{t("time")}</th><th>ID</th><th>{t("securityMode")}</th><th>{t("stageLabel")}</th><th>{t("risk")}</th><th>{t("scoreLabel")}</th><th>{t("action")}</th><th>{t("statusLabel")}</th></tr></thead>
+                <thead><tr>
+                  <th><input type="checkbox" aria-label={w("选择当前页", "Select current page")}
+                    checked={Boolean(list.data?.items.length) && list.data!.items.every((item) => selectedRows.has(item.request_id))}
+                    onChange={togglePage} /></th>
+                  <th>{t("time")}</th><th>ID</th><th>{t("securityMode")}</th><th>{t("stageLabel")}</th><th>{t("risk")}</th><th>{t("scoreLabel")}</th><th>{t("action")}</th><th>{t("statusLabel")}</th>
+                </tr></thead>
                 <tbody>
                   {list.data?.items.map((item) => (
                     <tr key={item.request_id} className="selectable-row" onClick={() => select(item.request_id)}>
+                      <td onClick={(event) => event.stopPropagation()}>
+                        <input type="checkbox" checked={selectedRows.has(item.request_id)}
+                          aria-label={w(`选择请求 ${item.request_id}`, `Select request ${item.request_id}`)}
+                          onChange={() => toggleRow(item.request_id)} />
+                      </td>
                       <td>{shortTime(item.created_at)}</td>
                       <td><button className="record-button" onClick={(event) => {event.stopPropagation(); select(item.request_id);}}
                         aria-label={w(`查看请求 ${item.request_id} 的详情`, `View request ${item.request_id}`)}>
@@ -137,8 +312,24 @@ export function RequestsPage() {
           <div className="request-dialog-body">
             <header className="request-dialog-head">
               <h2 id="request-dialog-title">{t("requestDetail")}</h2>
-              <button className="icon-button" autoFocus onClick={() => select(null)}
-                aria-label={w("关闭详情", "Close request details")}><X size={18}/></button>
+              <div className="action-line">
+                {current && <>
+                  <button className="icon-button" title={w("复制请求 ID", "Copy request ID")}
+                    aria-label={w("复制请求 ID", "Copy request ID")} onClick={() => void copyId(current.request_id)}>
+                    <Copy size={15}/>
+                  </button>
+                  <button className="icon-button" title={w("导出 JSON", "Export JSON")}
+                    aria-label={w("导出 JSON", "Export JSON")} onClick={() => downloadJson(current)}>
+                    <Download size={15}/>
+                  </button>
+                  <button className="icon-button danger-icon" title={w("删除记录", "Delete record")}
+                    aria-label={w("删除记录", "Delete record")} onClick={() => askDelete([current.request_id])}>
+                    <Trash2 size={15}/>
+                  </button>
+                </>}
+                <button className="icon-button" autoFocus onClick={() => select(null)}
+                  aria-label={w("关闭详情", "Close request details")}><X size={18}/></button>
+              </div>
             </header>
             {current ? (
               <div className="stack">
@@ -215,6 +406,29 @@ export function RequestsPage() {
               ? w("无法读取这条请求记录。它可能已过期。", "This request could not be loaded. It may have expired.")
               : w("正在读取请求详情…", "Loading request details…")}</EmptyState>}
           </div>
+        </dialog>
+        <dialog
+          ref={deleteDialog}
+          className="audit-delete-dialog"
+          aria-labelledby="audit-delete-title"
+          onCancel={(event) => {event.preventDefault(); setDeleteIds(null);}}
+          onClick={(event) => {if (event.target === event.currentTarget) setDeleteIds(null);}}
+        >
+          <header>
+            <span className="key-dialog-mark key-dialog-mark-danger"><Trash2 size={18}/></span>
+            <div>
+              <h2 id="audit-delete-title">{w("永久删除审计记录", "Permanently delete audit records")}</h2>
+              <p>{w(`即将删除 ${deleteIds?.length ?? 0} 条记录，此操作无法撤销。`, `${deleteIds?.length ?? 0} records will be permanently removed.`)}</p>
+            </div>
+          </header>
+          {remove.isError && <div className="error-box" role="alert">{w("删除失败，请重试。", "Delete failed. Try again.")}</div>}
+          <footer className="action-line">
+            <button className="button" onClick={() => setDeleteIds(null)}>{w("取消", "Cancel")}</button>
+            <button className="button danger" disabled={remove.isPending}
+              onClick={() => deleteIds && remove.mutate(deleteIds)}>
+              <Trash2 size={14}/>{remove.isPending ? w("正在删除…", "Deleting…") : w("确认删除", "Delete permanently")}
+            </button>
+          </footer>
         </dialog>
       </div>
       <Pagination page={page} total={total} size={pageSize} pending={list.isFetching} onChange={setPage} />

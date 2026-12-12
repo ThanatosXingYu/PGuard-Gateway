@@ -9,6 +9,7 @@ import { Skeleton } from "./components/ui";
 const OverviewPage = lazy(() => import("./pages/OverviewPage").then((module) => ({ default: module.OverviewPage })));
 const PlaygroundPage = lazy(() => import("./pages/PlaygroundPage").then((module) => ({ default: module.PlaygroundPage })));
 const BackendsPage = lazy(() => import("./pages/BackendsPage").then((module) => ({ default: module.BackendsPage })));
+const KeysPage = lazy(() => import("./pages/KeysPage").then((module) => ({ default: module.KeysPage })));
 const PoliciesPage = lazy(() => import("./pages/PoliciesPage").then((module) => ({ default: module.PoliciesPage })));
 const RequestsPage = lazy(() => import("./pages/RequestsPage").then((module) => ({ default: module.RequestsPage })));
 const EvaluationPage = lazy(() => import("./pages/EvaluationPage").then((module) => ({ default: module.EvaluationPage })));
@@ -30,6 +31,7 @@ export function App() {
         <Route path="policies" element={page(<PoliciesPage />)} />
         <Route path="requests" element={page(<RequestsPage />)} />
         <Route path="backends" element={page(<BackendsPage />)} />
+        <Route path="keys" element={page(<KeysPage />)} />
         <Route path="evaluations" element={page(<EvaluationPage />)} />
         <Route path="providers" element={<Navigate to="/backends" replace />} />
         <Route path="settings" element={page(<SettingsPage />)} />

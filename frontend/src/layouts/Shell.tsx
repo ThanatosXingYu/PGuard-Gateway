@@ -4,6 +4,7 @@ import {
   Cpu,
   Gauge,
   History,
+  KeyRound,
   Languages,
   LogOut,
   Menu,
@@ -31,23 +32,29 @@ export function Shell() {
   const [tip, setTip] = useState<{ text: string; top: number; left: number } | null>(null);
   const groups = [
     {
-      label: t("operations"),
+      label: w("运行与审计", "Runtime & audit"),
       items: [
         { to: "/", label: t("overview"), icon: Gauge },
-        { to: "/playground", label: w("试用工作台", "Playground"), icon: MessageSquareText },
         { to: "/requests", label: t("requests"), icon: History },
       ],
     },
     {
-      label: w("接入与保护", "Connections & protection"),
+      label: w("接入与控制", "Access & controls"),
       items: [
         { to: "/backends", label: w("模型管理", "Model management"), icon: Cpu },
+        { to: "/keys", label: w("密钥管理", "API keys"), icon: KeyRound },
         { to: "/policies", label: w("保护策略", "Protection policies"), icon: ShieldCheck },
+      ],
+    },
+    {
+      label: w("测试与验证", "Testing & validation"),
+      items: [
+        { to: "/playground", label: w("试用工作台", "Playground"), icon: MessageSquareText },
         { to: "/evaluations", label: t("evaluations"), icon: Beaker },
       ],
     },
     {
-      label: w("帮助与设置", "Help & settings"),
+      label: w("帮助与系统", "Help & system"),
       items: [
         { to: "/guide", label: t("tutorial"), icon: BookOpen },
         { to: "/settings", label: t("settings"), icon: Settings2 },

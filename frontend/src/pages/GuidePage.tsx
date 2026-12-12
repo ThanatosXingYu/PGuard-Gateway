@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, CheckCircle2, Cpu, FileText, MessagesSquare, ShieldCheck } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, Cpu, FileText, KeyRound, MessagesSquare, ShieldCheck } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
 import { useEffect } from "react";
 import { useWords } from "../words";
@@ -120,6 +120,30 @@ export function GuidePage() {
       help: w(
         "没有记录时，先确认工作台已收到回答，再按请求编号刷新查询。",
         "If no record appears, finish the request first, then refresh the search.",
+      ),
+    },
+    {
+      id: "api-keys",
+      icon: KeyRound,
+      title: w("创建应用密钥并接入 SDK", "Create an application key and connect an SDK"),
+      steps: [
+        w(
+          "进入「密钥管理」，选择一个能提供安全评分的模型和启用中的策略，设置有效期、每分钟限额和允许的协议。",
+          "Open API keys, choose a scoring-capable model and an enabled policy, then set expiration, per-minute quota and allowed protocols.",
+        ),
+        w(
+          "创建后立即复制完整密钥。页面顶部会显示 OpenAI 的 /v1 地址和 Anthropic 根地址，可直接复制到 SDK 配置。",
+          "Copy the complete key immediately after creation. The top of the page shows the OpenAI /v1 URL and Anthropic base URL for SDK configuration.",
+        ),
+        w(
+          "后续可在密钥卡片中编辑名称、协议、有效期和限额，也可以填写原因后撤销。完整密钥不会再次显示。",
+          "Key cards allow later edits to name, protocols, expiration and quota. A key can be revoked with a reason. The complete secret is never shown again.",
+        ),
+      ],
+      links: [[w("打开密钥管理", "Open API keys"), "/keys"]],
+      help: w(
+        "OpenAI SDK 使用页面上方的 /v1 地址；Anthropic SDK 使用根地址，并会自动请求 /v1/messages。",
+        "Use the /v1 URL for the OpenAI SDK. Use the root URL for the Anthropic SDK, which appends /v1/messages.",
       ),
     },
   ];

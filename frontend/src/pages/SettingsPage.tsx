@@ -1,21 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Check,
-  Copy,
   Cpu,
   History,
-  KeyRound,
   MessageSquareText,
   RefreshCw,
   RotateCcw,
   Save,
-  Trash2,
   UserRound,
   type LucideIcon,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError, type ApplicationScope, type Preferences } from "../api/client";
+import { api, type Preferences } from "../api/client";
 import type { BackendHealth } from "../api/types";
 import { useAuth } from "../auth";
 import { useI18n } from "../i18n";
@@ -309,190 +305,6 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
   );
 }
 
-function ApplicationKeys({ models, production }: { models: BackendHealth[]; production: boolean }) {
-  const { w, name } = useWords();
-  const query = useQueryClient();
-  const list = useQuery({ queryKey: ["applications"], queryFn: api.applications });
-  const policies = useQuery({ queryKey: ["policies"], queryFn: api.policies });
-  const [label, setLabel] = useState("");
-  const [model, setModel] = useState("");
-  const [policy, setPolicy] = useState("");
-  const [scopes, setScopes] = useState<ApplicationScope[]>(["chat", "responses", "messages"]);
-  const [expiryDays, setExpiryDays] = useState(90);
-  const [requestsPerMinute, setRequestsPerMinute] = useState(60);
-  const [copied, setCopied] = useState(false);
-  const [copyFailed, setCopyFailed] = useState(false);
-  const [confirm, setConfirm] = useState<{ id: string; reason: string }>();
-  const issue = useMutation({
-    mutationFn: api.issueApplication,
-    gcTime: 0,
-    onSuccess: () => {
-      setLabel("");
-      setScopes(["chat", "responses", "messages"]);
-      setExpiryDays(90);
-      setRequestsPerMinute(60);
-      setCopied(false);
-      setCopyFailed(false);
-      void query.invalidateQueries({queryKey: ["applications"]});
-    },
-  });
-  const revoke = useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) => api.revokeApplication(id, reason),
-    onSuccess: (_, variables) => {
-      setConfirm(undefined);
-      if (issue.data?.id === variables.id) issue.reset();
-      void query.invalidateQueries({queryKey: ["applications"]});
-    },
-  });
-  async function copySecret(key: string) {
-    try {
-      await navigator.clipboard.writeText(key);
-      setCopied(true);
-      setCopyFailed(false);
-    } catch {
-      setCopyFailed(true);
-    }
-  }
-
-  function toggleScope(scope: ApplicationScope) {
-    setScopes((current) =>
-      current.includes(scope)
-        ? current.filter((item) => item !== scope)
-        : [...current, scope]);
-  }
-
-  function dateLabel(value?: string | null) {
-    return value ? new Date(value).toLocaleString() : "—";
-  }
-
-  return <section className="settings-section" id="application-keys">
-    <div className="settings-section-heading">
-      <span className="settings-section-icon"><KeyRound size={18}/></span>
-      <span>
-        <h2>{w("应用接入密钥", "Application access keys")}</h2>
-        <p>{w("为外部应用绑定固定模型和保护策略，密钥只在签发时显示一次。", "Bind an external application to a fixed model and policy. A new key is shown only once.")}</p>
-      </span>
-    </div>
-    <form className="stack" onSubmit={(event) => {
-      event.preventDefault();
-      issue.mutate({
-        name: label.trim(),
-        backend_id: model,
-        policy_id: policy,
-        scopes,
-        expires_at: expiryDays > 0
-          ? new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000).toISOString()
-          : null,
-        requests_per_minute: requestsPerMinute,
-      });
-    }}>
-      <div className="settings-field-grid">
-        <label>{w("应用名称", "Application name")}
-          <input required maxLength={100} value={label} onChange={(e) => setLabel(e.target.value)} />
-        </label>
-        <label>{w("绑定模型", "Bound model")}
-          <select required value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="">{w("选择模型", "Choose a model")}</option>
-            {models.filter(item => item.mode !== "proxy" && (!production || item.mode !== "mock_native")).map(item =>
-              <option value={item.backend_id} key={item.backend_id}>{name(item.label)}</option>
-            )}
-          </select>
-        </label>
-        <label>{w("绑定策略", "Bound policy")}
-          <select required value={policy} onChange={(e) => setPolicy(e.target.value)}>
-            <option value="">{w("选择策略", "Choose a policy")}</option>
-            {policies.data?.policies.filter(item => item.enabled && item.rule_count > 0).map(item =>
-              <option value={item.id} key={item.id}>{name(item.name)}</option>
-            )}
-          </select>
-        </label>
-        <label>{w("有效期", "Expiration")}
-          <select value={expiryDays} onChange={(event) => setExpiryDays(Number(event.target.value))}>
-            <option value={7}>{w("7 天", "7 days")}</option>
-            <option value={30}>{w("30 天", "30 days")}</option>
-            <option value={90}>{w("90 天", "90 days")}</option>
-            <option value={365}>{w("1 年", "1 year")}</option>
-            <option value={0}>{w("永不过期", "Never expires")}</option>
-          </select>
-        </label>
-        <label>{w("每分钟调用上限（0 为不限）", "Requests per minute (0 = unlimited)")}
-          <input type="number" min={0} max={600000} value={requestsPerMinute}
-            onChange={(event) => setRequestsPerMinute(Number(event.target.value))} />
-        </label>
-      </div>
-      <fieldset className="scope-fieldset">
-        <legend>{w("允许调用的协议", "Allowed protocols")}</legend>
-        {([
-          ["chat", "Chat Completions"],
-          ["responses", "Responses"],
-          ["messages", "Anthropic Messages"],
-        ] as const).map(([scope, name]) => (
-          <label className="inline-check" key={scope}>
-            <input type="checkbox" checked={scopes.includes(scope)} onChange={() => toggleScope(scope)} />
-            {name}
-          </label>
-        ))}
-      </fieldset>
-      <div className="action-line">
-        <button className="button" disabled={issue.isPending || !label.trim() || !model || !policy || !scopes.length}>
-          <KeyRound size={15}/>{w("签发密钥", "Issue key")}
-        </button>
-      </div>
-    </form>
-    {issue.data && <div className="stack issued-key">
-      <label>{w("本次签发的密钥（仅显示一次）", "New key (shown once)")}
-        <input readOnly value={issue.data.key} onFocus={(event) => event.currentTarget.select()} />
-      </label>
-      <div className="action-line">
-        <button className="button" onClick={() => void copySecret(issue.data.key)}>{copied ? <Check size={14}/> : <Copy size={14}/>}
-          {copied ? w("已复制", "Copied") : w("复制密钥", "Copy key")}
-        </button>
-        <button className="button" onClick={() => issue.reset()}>{w("隐藏密钥", "Hide key")}</button>
-        {copyFailed && <span role="status">{w("请选中密钥手动复制。", "Select the key to copy it manually.")}</span>}
-      </div>
-    </div>}
-    {list.isError || policies.isError || issue.isError || revoke.isError ? (
-      <p role="alert" className="error-box">{issue.error instanceof ApiError && issue.error.code === "invalid_binding"
-        ? w("请选择提供评分的模型和启用的策略。", "Choose a scoring backend and an enabled policy.")
-        : w("应用密钥操作失败。", "Application key operation failed.")}</p>
-    ) : null}
-    {list.isPending && <p role="status">{w("正在加载应用密钥…", "Loading application keys…")}</p>}
-    {list.data?.applications.length === 0 && <p className="hint">{w("暂无应用密钥", "No application keys")}</p>}
-    {list.data?.applications.map(item => <div className={`settings-key-row key-${item.status}`} key={item.id}>
-      <div className="key-identity">
-        <div className="inline">
-          <strong>{item.name}</strong>
-          <span className={`key-status key-status-${item.status}`}>
-            {item.status === "active" ? w("有效", "Active") : item.status === "expired" ? w("已过期", "Expired") : w("已撤销", "Revoked")}
-          </span>
-          {item.status === "active" && item.expires_at
-            && new Date(item.expires_at).getTime() - Date.now() <= 7 * 24 * 60 * 60 * 1000
-            && <span className="key-status key-status-expiring">{w("即将过期", "Expiring soon")}</span>}
-        </div>
-        <div className="hint">{item.model_id || item.backend_id} · {item.policy_id} · {item.scopes.join(", ")}</div>
-        <div className="key-lifecycle">
-          <span>{w("过期", "Expires")}: {dateLabel(item.expires_at)}</span>
-          <span>{w("最后使用", "Last used")}: {dateLabel(item.last_used_at)}</span>
-          <span>{w("每分钟", "Per minute")}: {item.requests_per_minute || w("不限", "Unlimited")}</span>
-        </div>
-        {item.revoke_reason && <small className="bad-text">{w("撤销原因", "Revoke reason")}: {item.revoke_reason}</small>}
-      </div>
-      {item.status === "active" && (confirm?.id === item.id ? <div className="key-revoke-form">
-        <label>{w("撤销原因", "Revoke reason")}
-          <input value={confirm.reason} onChange={(event) => setConfirm({ ...confirm, reason: event.target.value })} />
-        </label>
-        <div className="action-line">
-          <button className="button danger" disabled={revoke.isPending || !confirm.reason.trim()}
-            onClick={() => revoke.mutate(confirm)}>{w("确认撤销", "Confirm revoke")}</button>
-          <button className="button" onClick={() => setConfirm(undefined)}>{w("取消", "Cancel")}</button>
-        </div>
-      </div> : <button className="button" onClick={() => setConfirm({ id: item.id, reason: "Scheduled rotation" })}>
-        <Trash2 size={14}/>{w("撤销", "Revoke")}
-      </button>)}
-    </div>)}
-  </section>;
-}
-
 export function SettingsPage() {
   const { w, name } = useWords();
   const { language, setLanguage } = useI18n();
@@ -505,7 +317,6 @@ export function SettingsPage() {
     { id: "settings-playground", label: w("工作台", "Playground"), icon: MessageSquareText },
     { id: "settings-audit", label: w("请求审计", "Audit"), icon: History },
     { id: "settings-relay", label: w("故障恢复", "Recovery"), icon: RefreshCw },
-    { id: "application-keys", label: w("应用密钥", "Keys"), icon: KeyRound },
     { id: "settings-account", label: w("账户与显示", "Account"), icon: UserRound },
   ];
   return (
@@ -514,8 +325,8 @@ export function SettingsPage() {
         <div>
           <h1>{w("系统设置", "Settings")}</h1>
           <p className="page-subtitle">{w(
-            "集中管理默认模型、保护行为、审计保留、故障恢复和应用接入。",
-            "Manage model defaults, protection behavior, audit retention, recovery and application access.",
+            "集中管理默认模型、保护行为、审计保留和故障恢复。",
+            "Manage model defaults, protection behavior, audit retention and recovery.",
           )}</p>
         </div>
       </header>
@@ -554,7 +365,6 @@ export function SettingsPage() {
               </div>
               : <Skeleton panel lines={8}/>
           )}
-          {prefs.data && models.data && <ApplicationKeys models={models.data.backends} production={prefs.data.production} />}
           <section className="settings-section" id="settings-account">
             <div className="settings-section-heading">
               <span className="settings-section-icon"><UserRound size={18}/></span>

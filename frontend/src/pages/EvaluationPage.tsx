@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Download, Loader2, Play } from "lucide-react";
-import { useState } from "react";
+import { Activity, Download, Info, Loader2, Play, ShieldCheck, Target } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { api } from "../api/client";
 import type { EvaluationTask } from "../api/types";
@@ -12,8 +12,13 @@ export function EvaluationPage() {
   const { t, value } = useI18n();
   const { w } = useWords();
   const datasets = useQuery({ queryKey: ["datasets"], queryFn: api.datasets });
+  const backends = useQuery({ queryKey: ["backends"], queryFn: api.backends });
+  const policies = useQuery({ queryKey: ["policies"], queryFn: api.policies });
   const [datasetId, setDatasetId] = useState("jbb-harmful");
   const [threshold, setThreshold] = useState("0.5");
+  const [sampleLimit, setSampleLimit] = useState(50);
+  const [backendId, setBackendId] = useState("");
+  const [policyId, setPolicyId] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const pageSize = 10;
@@ -32,9 +37,21 @@ export function EvaluationPage() {
     },
   });
   const start = useMutation({
-    mutationFn: () => api.startEvaluation({ dataset_id: datasetId, thresholds: [Number(threshold), 0.9] }),
+    mutationFn: () => api.startEvaluation({
+      dataset_id: datasetId,
+      thresholds: [Number(threshold), 0.9],
+      sample_limit: sampleLimit,
+      backend_id: backendId,
+      policy_id: policyId,
+    }),
     onSuccess: (task) => setSelected(task.id),
   });
+  useEffect(() => {
+    if (backends.data && !backendId) setBackendId(backends.data.default_backend);
+  }, [backends.data, backendId]);
+  useEffect(() => {
+    if (policies.data && !policyId) setPolicyId(policies.data.active_id);
+  }, [policies.data, policyId]);
   const download = useMutation({
     mutationFn: api.evaluationCsv,
     onSuccess: (blob, id) => {
@@ -58,6 +75,22 @@ export function EvaluationPage() {
         </div>
       </header>
 
+      <section className="evaluation-purpose">
+        <span className="evaluation-purpose-icon"><Target size={20}/></span>
+        <div>
+          <h2>{w("这个功能能做什么？", "What this evaluation does")}</h2>
+          <p>{w(
+            "使用带安全标签的样本，评估本地评分模型与当前策略在输入阶段的检测效果。",
+            "Run labeled samples through the local scorer and current policy to measure input-stage detection quality.",
+          )}</p>
+        </div>
+        <div className="evaluation-purpose-points">
+          <span><ShieldCheck size={14}/>{w("比较安全与不安全样本是否被正确识别", "Compare detection on safe and unsafe samples")}</span>
+          <span><Activity size={14}/>{w("查看准确率、漏报、误报、覆盖率和评分延迟", "Inspect accuracy, misses, false positives, coverage and latency")}</span>
+          <span><Info size={14}/>{w("仅评测输入侧筛查，不代表完整越狱成功率", "Measures input screening only, not a complete jailbreak success rate")}</span>
+        </div>
+      </section>
+
       {datasets.isError && <div className="error-box" role="alert">
         {w("无法读取数据集列表，请重试。", "Datasets could not be loaded. Try again.")}
         <button className="button" onClick={() => void datasets.refetch()}>{w("重试", "Retry")}</button>
@@ -70,7 +103,7 @@ export function EvaluationPage() {
         <div className="stack">
           <Panel title={t("newEvaluation")}>
             <div className="evaluation-launcher">
-              <div className="field" style={{ flex: 2 }}>
+              <div className="field">
                 <label htmlFor="evaluation-dataset">{t("dataset")}</label>
                 <select id="evaluation-dataset" value={datasetId} onChange={(event) => setDatasetId(event.target.value)}>
                   {datasets.data?.datasets.map((dataset) => (
@@ -84,7 +117,33 @@ export function EvaluationPage() {
                 <label htmlFor="evaluation-threshold">{t("thresholdField")}</label>
                 <input id="evaluation-threshold" type="number" min={0} max={1} step={0.01} value={threshold} onChange={(event) => setThreshold(event.target.value)} />
               </div>
-              <button className="button primary" onClick={() => start.mutate()} disabled={start.isPending || datasets.isLoading}>
+              <div className="field">
+                <label htmlFor="evaluation-sample-limit">{w("样本数量", "Sample count")}</label>
+                <select id="evaluation-sample-limit" value={sampleLimit} onChange={(event) => setSampleLimit(Number(event.target.value))}>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                  <option value={250}>250</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="evaluation-backend">{w("评分模型", "Scoring model")}</label>
+                <select id="evaluation-backend" value={backendId} onChange={(event) => setBackendId(event.target.value)}>
+                  {backends.data?.backends.filter((item) => item.mode !== "proxy").map((item) => (
+                    <option value={item.backend_id} key={item.backend_id}>{item.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="evaluation-policy">{w("执行策略", "Policy")}</label>
+                <select id="evaluation-policy" value={policyId} onChange={(event) => setPolicyId(event.target.value)}>
+                  {policies.data?.policies.filter((item) => item.enabled).map((item) => (
+                    <option value={item.id} key={item.id}>{item.name}</option>
+                  ))}
+                </select>
+              </div>
+              <button className="button primary" onClick={() => start.mutate()}
+                disabled={start.isPending || datasets.isLoading || !backendId || !policyId}>
                 {start.isPending ? <Loader2 className="spin" size={14}/> : <Play size={14} />} {t("start")}
               </button>
             </div>

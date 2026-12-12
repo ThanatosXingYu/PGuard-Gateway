@@ -133,6 +133,11 @@ export const api = {
     method: "DELETE",
     body: JSON.stringify({ reason: reason?.trim() || "Revoked by operator" }),
   }),
+  updateApplication: (id: string, data: Pick<ApplicationBinding, "name" | "scopes" | "expires_at" | "requests_per_minute">) =>
+    request<ApplicationKey>(`/api/applications/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
   backendCredential: (id: string) => request<{api_key: string}>(
     `/api/backends/${encodeURIComponent(id)}/credential`,
     {cache:"no-store"},
@@ -186,6 +191,10 @@ export const api = {
     }),
   requests: (params = "") => request<{ items: RequestRecord[]; total: number; limit: number; offset: number }>(`/api/requests${params}`),
   requestDetail: (id: string) => request<RequestRecord>(`/api/requests/${id}`),
+  deleteRequests: (ids: string[]) => request<{deleted:number}>("/api/requests/delete", {
+    method: "POST",
+    body: JSON.stringify({request_ids: ids}),
+  }),
   taxonomy: () =>
     request<{ dimensions: Array<{ name: string; categories: string[] }> }>("/api/taxonomy"),
   datasets: () =>

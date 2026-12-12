@@ -49,6 +49,7 @@ POST   /api/auth/logout
 GET    /api/health
 GET    /api/applications
 POST   /api/applications
+PATCH  /api/applications/{id}
 DELETE /api/applications/{id}
 GET    /api/playground/sample
 GET    /api/playground/samples
@@ -70,7 +71,9 @@ POST   /api/policies
 PUT    /api/policies/{id}
 POST   /api/policies/{id}/activate
 GET    /api/requests
+POST   /api/requests/delete
 GET    /api/requests/{id}
+DELETE /api/requests/{id}
 GET    /api/metrics/overview
 GET    /api/evaluations/datasets
 GET    /api/evaluations
@@ -106,6 +109,14 @@ Revoke with an optional reason:
 ```json
 {"reason": "Scheduled credential rotation"}
 ```
+
+`PATCH /api/applications/{id}` updates `name`, `scopes`, `expires_at` and
+`requests_per_minute`. The model and policy binding is immutable after issuance.
+
+`GET /api/requests` supports `q`, `action`, `policy_id`, `category`, `mode`,
+`status`, `date_from`, `date_to` and `sort` (`newest`, `oldest`, `latency`).
+Audit records are immutable; they can be permanently deleted with the single or
+batch delete endpoints.
 
 Evaluation tasks interrupted by a process restart are returned as `interrupted` rather than
 remaining indefinitely in `queued` or `running`.
