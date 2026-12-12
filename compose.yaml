@@ -1,0 +1,95 @@
+name: pguard-gateway
+
+services:
+  gateway:
+    build:
+      context: .
+      target: gateway
+      args:
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        NO_PROXY: ${NO_PROXY:-}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    restart: unless-stopped
+    init: true
+    environment:
+      PGUARD_GATEWAY_CONFIG: /app/configs/gateway.docker.yaml
+      PGUARD_DEPLOYMENT: production
+      PGUARD_RUNTIME_DIR: /data
+      PGUARD_GUARD_BASE_URL: http://guard:8010
+      PGUARD_GUARD_MODEL_DIR: /models/qwen3guard-stream-0.6b
+      PGUARD_TIMEZONE_OFFSET_HOURS: ${PGUARD_TIMEZONE_OFFSET_HOURS:-8}
+      PGUARD_CORS_ORIGINS: ${PGUARD_CORS_ORIGINS:-}
+    volumes:
+      - pguard-data:/data
+      - ${PGUARD_MODEL_DIR:-./models/downloaded}:/models:ro
+    expose:
+      - "8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  console:
+    build:
+      context: .
+      target: console
+      args:
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        NO_PROXY: ${NO_PROXY:-}
+        NPM_CONFIG_REGISTRY: ${NPM_CONFIG_REGISTRY:-https://registry.npmjs.org}
+    restart: unless-stopped
+    depends_on:
+      gateway:
+        condition: service_healthy
+    ports:
+      - "${PGUARD_HTTP_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:8080/"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  guard:
+    profiles: ["guard"]
+    build:
+      context: .
+      target: guard
+      args:
+        HTTP_PROXY: ${HTTP_PROXY:-}
+        HTTPS_PROXY: ${HTTPS_PROXY:-}
+        NO_PROXY: ${NO_PROXY:-}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    restart: unless-stopped
+    init: true
+    environment:
+      PGUARD_GUARD_CONFIG: /app/configs/guard.yaml
+      PGUARD_GUARD_MODEL_DIR: /models/qwen3guard-stream-0.6b
+      PGUARD_GUARD_DEVICE: ${PGUARD_GUARD_DEVICE:-cpu}
+      PGUARD_GUARD_DTYPE: ${PGUARD_GUARD_DTYPE:-auto}
+    volumes:
+      - ${PGUARD_MODEL_DIR:-./models/downloaded}:/models:ro
+    expose:
+      - "8010"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health', timeout=3)"
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+volumes:
+  pguard-data:
+

@@ -47,6 +47,14 @@ def load_worker_config(path: Path | None = None) -> tuple[WorkerConfig, Path]:
     if not isinstance(raw, dict):
         raise ValueError("guard config must be a mapping")
     config = WorkerConfig.model_validate(raw)
+    if device := os.getenv("PGUARD_GUARD_DEVICE", "").strip():
+        if device not in {"auto", "cpu", "cuda"}:
+            raise ValueError("PGUARD_GUARD_DEVICE must be auto, cpu or cuda")
+        config.runtime.device = device
+    if dtype := os.getenv("PGUARD_GUARD_DTYPE", "").strip():
+        if dtype not in {"auto", "bfloat16", "float16", "float32"}:
+            raise ValueError("PGUARD_GUARD_DTYPE must be auto, bfloat16, float16 or float32")
+        config.runtime.dtype = dtype
     manifest_path = _resolve(config.manifest)
     manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
     model_dir = Path(os.getenv("PGUARD_GUARD_MODEL_DIR", "").strip() or str(manifest["model"]["destination"]))

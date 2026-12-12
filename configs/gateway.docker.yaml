@@ -1,0 +1,41 @@
+deployment: production
+allowed_model_urls:
+  - https://api.deepseek.com
+  - https://api.openai.com
+
+server:
+  host: 0.0.0.0
+  port: 8000
+  cors_origins: []
+
+data:
+  runtime_dir: /data
+  audit_db: /data/gateway.db
+  policy_state: /data/policy-state.json
+  evaluation_dir: /data/evaluations
+  evaluation_reference_dir: data/evaluation
+  retain_days: 30
+  store_raw_content: false
+  timezone_offset_hours: 8
+
+defaults:
+  backend_id: mock-native
+  policy_id: default
+  debug_events: false
+  output_scoring: false
+
+backends_config: configs/backends.yaml
+external_guard_config: configs/guard.yaml
+policy_configs:
+  - configs/policy.default.yaml
+  - configs/policy.demo.yaml
+
+limits:
+  max_request_bytes: 1048576
+  request_timeout_seconds: 120
+  evaluation_max_samples: 5000
+  inference_concurrency: 8
+  evaluation_concurrency: 1
+  max_output_tokens: 16384
+  max_output_bytes: 262144
+
