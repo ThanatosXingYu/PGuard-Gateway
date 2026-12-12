@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from app.errors import GatewayError
 from app.auth import current_session
 from app import model_pool
-from app.applications import ApplicationBinding, IssuedBinding
+from app.applications import ApplicationBinding, IssuedBinding, RevokeApplication
 from app.backend_probe import probe_backend
 from app.runtime import GatewayRuntime
 from app.connections import ConnectionInput, Preferences
@@ -94,8 +94,15 @@ async def issue_application(binding: ApplicationBinding, request: Request):
 
 
 @router.delete("/applications/{key_id}", status_code=204)
-async def revoke_application(key_id: str, request: Request):
-    _runtime(request).applications.revoke(key_id)
+async def revoke_application(
+    key_id: str,
+    request: Request,
+    payload: RevokeApplication | None = None,
+):
+    _runtime(request).applications.revoke(
+        key_id,
+        payload.reason if payload else "Revoked by operator",
+    )
 
 
 @router.get("/playground/sample")

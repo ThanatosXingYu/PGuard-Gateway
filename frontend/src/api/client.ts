@@ -50,8 +50,27 @@ export type Preferences = {
   request_retries:number; request_retry_ms:number;
   connect_delay_ms:number|null; empty_delay_ms:number|null; stream_delay_ms:number|null;
 };
-export type ApplicationBinding = {name: string; backend_id: string; policy_id: string};
-export type ApplicationKey = ApplicationBinding & {id: string; model_id: string | null};
+export type ApplicationScope = "chat" | "responses" | "messages";
+export type ApplicationBinding = {
+  name: string;
+  backend_id: string;
+  policy_id: string;
+  scopes?: ApplicationScope[];
+  expires_at?: string | null;
+  requests_per_minute?: number;
+};
+export type ApplicationKey = ApplicationBinding & {
+  id: string;
+  model_id: string | null;
+  scopes: ApplicationScope[];
+  requests_per_minute: number;
+  status: "active" | "expired" | "revoked";
+  created_at?: string | null;
+  last_used_at?: string | null;
+  expires_at?: string | null;
+  revoked_at?: string | null;
+  revoke_reason?: string | null;
+};
 
 export class ApiError extends Error {
   status: number;
@@ -110,7 +129,10 @@ export const api = {
   issueApplication: (data: ApplicationBinding) => request<ApplicationKey & {key: string}>("/api/applications", {
     method: "POST", body: JSON.stringify(data),
   }),
-  revokeApplication: (id: string) => request<void>(`/api/applications/${encodeURIComponent(id)}`, {method:"DELETE"}),
+  revokeApplication: (id: string, reason?: string) => request<void>(`/api/applications/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    body: JSON.stringify({ reason: reason?.trim() || "Revoked by operator" }),
+  }),
   backendCredential: (id: string) => request<{api_key: string}>(
     `/api/backends/${encodeURIComponent(id)}/credential`,
     {cache:"no-store"},

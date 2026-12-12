@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError, type Preferences } from "../api/client";
+import { api, ApiError, type ApplicationScope, type Preferences } from "../api/client";
 import type { BackendHealth } from "../api/types";
 import { useAuth } from "../auth";
 import { useI18n } from "../i18n";
@@ -317,24 +317,30 @@ function ApplicationKeys({ models, production }: { models: BackendHealth[]; prod
   const [label, setLabel] = useState("");
   const [model, setModel] = useState("");
   const [policy, setPolicy] = useState("");
+  const [scopes, setScopes] = useState<ApplicationScope[]>(["chat", "responses", "messages"]);
+  const [expiryDays, setExpiryDays] = useState(90);
+  const [requestsPerMinute, setRequestsPerMinute] = useState(60);
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
-  const [confirm, setConfirm] = useState<string>();
+  const [confirm, setConfirm] = useState<{ id: string; reason: string }>();
   const issue = useMutation({
     mutationFn: api.issueApplication,
     gcTime: 0,
     onSuccess: () => {
       setLabel("");
+      setScopes(["chat", "responses", "messages"]);
+      setExpiryDays(90);
+      setRequestsPerMinute(60);
       setCopied(false);
       setCopyFailed(false);
       void query.invalidateQueries({queryKey: ["applications"]});
     },
   });
   const revoke = useMutation({
-    mutationFn: api.revokeApplication,
-    onSuccess: (_, id) => {
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => api.revokeApplication(id, reason),
+    onSuccess: (_, variables) => {
       setConfirm(undefined);
-      if (issue.data?.id === id) issue.reset();
+      if (issue.data?.id === variables.id) issue.reset();
       void query.invalidateQueries({queryKey: ["applications"]});
     },
   });
@@ -348,6 +354,17 @@ function ApplicationKeys({ models, production }: { models: BackendHealth[]; prod
     }
   }
 
+  function toggleScope(scope: ApplicationScope) {
+    setScopes((current) =>
+      current.includes(scope)
+        ? current.filter((item) => item !== scope)
+        : [...current, scope]);
+  }
+
+  function dateLabel(value?: string | null) {
+    return value ? new Date(value).toLocaleString() : "—";
+  }
+
   return <section className="settings-section" id="application-keys">
     <div className="settings-section-heading">
       <span className="settings-section-icon"><KeyRound size={18}/></span>
@@ -358,7 +375,16 @@ function ApplicationKeys({ models, production }: { models: BackendHealth[]; prod
     </div>
     <form className="stack" onSubmit={(event) => {
       event.preventDefault();
-      issue.mutate({name: label.trim(), backend_id: model, policy_id: policy});
+      issue.mutate({
+        name: label.trim(),
+        backend_id: model,
+        policy_id: policy,
+        scopes,
+        expires_at: expiryDays > 0
+          ? new Date(Date.now() + expiryDays * 24 * 60 * 60 * 1000).toISOString()
+          : null,
+        requests_per_minute: requestsPerMinute,
+      });
     }}>
       <div className="settings-field-grid">
         <label>{w("应用名称", "Application name")}
@@ -380,9 +406,35 @@ function ApplicationKeys({ models, production }: { models: BackendHealth[]; prod
             )}
           </select>
         </label>
+        <label>{w("有效期", "Expiration")}
+          <select value={expiryDays} onChange={(event) => setExpiryDays(Number(event.target.value))}>
+            <option value={7}>{w("7 天", "7 days")}</option>
+            <option value={30}>{w("30 天", "30 days")}</option>
+            <option value={90}>{w("90 天", "90 days")}</option>
+            <option value={365}>{w("1 年", "1 year")}</option>
+            <option value={0}>{w("永不过期", "Never expires")}</option>
+          </select>
+        </label>
+        <label>{w("每分钟调用上限（0 为不限）", "Requests per minute (0 = unlimited)")}
+          <input type="number" min={0} max={600000} value={requestsPerMinute}
+            onChange={(event) => setRequestsPerMinute(Number(event.target.value))} />
+        </label>
       </div>
+      <fieldset className="scope-fieldset">
+        <legend>{w("允许调用的协议", "Allowed protocols")}</legend>
+        {([
+          ["chat", "Chat Completions"],
+          ["responses", "Responses"],
+          ["messages", "Anthropic Messages"],
+        ] as const).map(([scope, name]) => (
+          <label className="inline-check" key={scope}>
+            <input type="checkbox" checked={scopes.includes(scope)} onChange={() => toggleScope(scope)} />
+            {name}
+          </label>
+        ))}
+      </fieldset>
       <div className="action-line">
-        <button className="button" disabled={issue.isPending || !label.trim() || !model || !policy}>
+        <button className="button" disabled={issue.isPending || !label.trim() || !model || !policy || !scopes.length}>
           <KeyRound size={15}/>{w("签发密钥", "Issue key")}
         </button>
       </div>
@@ -406,12 +458,37 @@ function ApplicationKeys({ models, production }: { models: BackendHealth[]; prod
     ) : null}
     {list.isPending && <p role="status">{w("正在加载应用密钥…", "Loading application keys…")}</p>}
     {list.data?.applications.length === 0 && <p className="hint">{w("暂无应用密钥", "No application keys")}</p>}
-    {list.data?.applications.map(item => <div className="settings-key-row" key={item.id}>
-      <div><strong>{item.name}</strong><div className="hint">{item.model_id || item.backend_id} · {item.policy_id}</div></div>
-      {confirm === item.id ? <div className="action-line">
-        <button className="button" disabled={revoke.isPending} onClick={() => revoke.mutate(item.id)}>{w("确认撤销", "Confirm revoke")}</button>
-        <button className="button" onClick={() => setConfirm(undefined)}>{w("取消", "Cancel")}</button>
-      </div> : <button className="button" onClick={() => setConfirm(item.id)}><Trash2 size={14}/>{w("撤销", "Revoke")}</button>}
+    {list.data?.applications.map(item => <div className={`settings-key-row key-${item.status}`} key={item.id}>
+      <div className="key-identity">
+        <div className="inline">
+          <strong>{item.name}</strong>
+          <span className={`key-status key-status-${item.status}`}>
+            {item.status === "active" ? w("有效", "Active") : item.status === "expired" ? w("已过期", "Expired") : w("已撤销", "Revoked")}
+          </span>
+          {item.status === "active" && item.expires_at
+            && new Date(item.expires_at).getTime() - Date.now() <= 7 * 24 * 60 * 60 * 1000
+            && <span className="key-status key-status-expiring">{w("即将过期", "Expiring soon")}</span>}
+        </div>
+        <div className="hint">{item.model_id || item.backend_id} · {item.policy_id} · {item.scopes.join(", ")}</div>
+        <div className="key-lifecycle">
+          <span>{w("过期", "Expires")}: {dateLabel(item.expires_at)}</span>
+          <span>{w("最后使用", "Last used")}: {dateLabel(item.last_used_at)}</span>
+          <span>{w("每分钟", "Per minute")}: {item.requests_per_minute || w("不限", "Unlimited")}</span>
+        </div>
+        {item.revoke_reason && <small className="bad-text">{w("撤销原因", "Revoke reason")}: {item.revoke_reason}</small>}
+      </div>
+      {item.status === "active" && (confirm?.id === item.id ? <div className="key-revoke-form">
+        <label>{w("撤销原因", "Revoke reason")}
+          <input value={confirm.reason} onChange={(event) => setConfirm({ ...confirm, reason: event.target.value })} />
+        </label>
+        <div className="action-line">
+          <button className="button danger" disabled={revoke.isPending || !confirm.reason.trim()}
+            onClick={() => revoke.mutate(confirm)}>{w("确认撤销", "Confirm revoke")}</button>
+          <button className="button" onClick={() => setConfirm(undefined)}>{w("取消", "Cancel")}</button>
+        </div>
+      </div> : <button className="button" onClick={() => setConfirm({ id: item.id, reason: "Scheduled rotation" })}>
+        <Trash2 size={14}/>{w("撤销", "Revoke")}
+      </button>)}
     </div>)}
   </section>;
 }

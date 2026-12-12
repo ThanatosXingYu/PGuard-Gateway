@@ -639,6 +639,48 @@
 .settings-subhead small { color: var(--muted); font-size: 11px; }
 .settings-key-row { justify-content: space-between; overflow-wrap: anywhere; border-top: 1px solid var(--line); padding-top: 11px; }
 .settings-key-row:first-of-type { border-top: 0; padding-top: 0; }
+.scope-fieldset {
+  display: flex;
+  align-items: center;
+  gap: 10px 18px;
+  flex-wrap: wrap;
+  padding: 12px;
+  border: 1px solid #dce4e0;
+  border-radius: 7px;
+  background: #f9fbfa;
+}
+.scope-fieldset legend {
+  padding: 0 5px;
+  color: #43544e;
+  font-size: 12px;
+  font-weight: 680;
+}
+.key-identity { display: grid; gap: 6px; min-width: 0; flex: 1; }
+.key-status {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #edf2ef;
+  color: #596761;
+  font-size: 10px;
+  font-weight: 700;
+}
+.key-status-active { background: #e5f5ef; color: #126449; }
+.key-status-expired { background: #fff4dd; color: #76560f; }
+.key-status-revoked { background: #fbece9; color: #8e4037; }
+.key-status-expiring { background: #fff1d2; color: #875b0b; }
+.key-lifecycle {
+  display: flex;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 11px;
+}
+.key-revoke-form {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 300px);
+}
+.settings-key-row.key-revoked { opacity: .72; }
 .settings-savebar {
   display: flex;
   align-items: center;
@@ -738,6 +780,7 @@
   .settings-section-title,
   .settings-section-heading { gap: 10px; }
   .settings-section-icon { width: 32px; height: 32px; }
+  .scope-fieldset .inline-check { min-height: 44px; }
   .settings-savebar { padding: 9px 10px; gap: 8px; flex-wrap: nowrap; }
   .settings-savebar > span { width: auto; min-width: 0; flex: 1; line-height: 1.35; }
   .settings-savebar .action-line { width: auto; flex: none; margin-left: 0; gap: 6px; flex-wrap: nowrap; }

@@ -6,6 +6,7 @@ type AuthContextValue = {
   token: string | null;
   username: string | null;
   login: (username: string, password: string) => Promise<boolean>;
+  setupPassword: (password: string, confirmPassword: string) => Promise<boolean>;
   logout: () => Promise<void>;
 };
 
@@ -56,6 +57,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(() => ({
     token,
     username,
+    setupPassword: async (password, confirmPassword) => {
+      try {
+        const response = await fetch("/api/auth/setup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password, confirm_password: confirmPassword }),
+        });
+        if (!response.ok) return false;
+        const body = await response.json();
+        if (!body.authenticated) return false;
+        localStorage.setItem(TOKEN_KEY, body.token);
+        localStorage.setItem(USER_KEY, body.user);
+        setToken(body.token);
+        setUsername(body.user);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     login: async (user, password) => {
       try {
         const response = await fetch("/api/auth/login", {

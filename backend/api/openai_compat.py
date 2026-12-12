@@ -122,6 +122,7 @@ async def chat_completions(
     x_pguard_policy: str | None = Header(default=None),
     principal: InferencePrincipal = Depends(api_client_or_session),
 ):
+    principal.require_scope("chat")
     backend_id, policy = await choose_context(request, payload.pguard, x_pguard_backend, x_pguard_policy, principal)
     normalized = normalize_chat(payload, backend_id, policy.id, request.state.request_id)
     return await serve(request, normalized, policy, principal)
@@ -135,6 +136,7 @@ async def responses(
     x_pguard_policy: str | None = Header(default=None),
     principal: InferencePrincipal = Depends(api_client_or_session),
 ):
+    principal.require_scope("responses")
     backend_id, policy = await choose_context(request, payload.pguard, x_pguard_backend, x_pguard_policy, principal)
     normalized = normalize_responses(payload, backend_id, policy.id, request.state.request_id)
     return await serve(request, normalized, policy, principal)
@@ -145,6 +147,7 @@ async def anthropic_messages(payload: MessageInput, request: Request,
                              x_pguard_backend: str | None = Header(default=None),
                              x_pguard_policy: str | None = Header(default=None),
                              principal: InferencePrincipal = Depends(api_client_or_session)):
+    principal.require_scope("messages")
     backend_id, policy = await choose_context(request, payload.pguard, x_pguard_backend, x_pguard_policy, principal)
     return await serve(request, payload.normalize(backend_id, policy.id, request.state.request_id), policy, principal)
 

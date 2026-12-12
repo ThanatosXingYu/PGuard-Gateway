@@ -6,13 +6,15 @@ from pathlib import Path
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.main import app
+from app.main import create_app
 
 
 @pytest.fixture
 async def client():
-    async with app.router.lifespan_context(app):
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as value:
+    local_app = create_app()
+    async with local_app.router.lifespan_context(local_app):
+        async with AsyncClient(transport=ASGITransport(app=local_app), base_url="http://test") as value:
+            value._pguard_app = local_app
             login = await value.post("/api/auth/login", json={"username": "PGuard", "password": "123456"})
             value.headers["Authorization"] = f"Bearer {login.json()['token']}"
             yield value
@@ -28,7 +30,7 @@ async def test_admin_backends_and_taxonomy(client) -> None:
 
 
 async def test_overview_uses_cached_backend_status(client) -> None:
-    runtime = app.state.runtime
+    runtime = client._pguard_app.state.runtime
     backend_id = runtime.settings.defaults.backend_id
     backend = runtime.backend(backend_id)
     runtime.checks[backend_id] = await backend.health()

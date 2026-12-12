@@ -30,6 +30,7 @@ class DataSettings(BaseModel):
     evaluation_reference_dir: Path = Path("../article/references")
     retain_days: int = Field(default=30, ge=1, le=3650)
     store_raw_content: bool = False
+    timezone_offset_hours: int = Field(default=8, ge=-12, le=14)
 
 
 class DefaultSettings(BaseModel):
@@ -147,6 +148,12 @@ def load_settings(path: Path | None = None) -> GatewaySettings:
         settings.data.policy_state = root / "policy-state.json"
         settings.data.audit_db = root / "gateway.db"
         settings.data.evaluation_dir = root / "evaluations"
+    if offset := os.getenv("PGUARD_TIMEZONE_OFFSET_HOURS"):
+        settings.data.timezone_offset_hours = int(offset)
+    if origins := os.getenv("PGUARD_CORS_ORIGINS"):
+        settings.server.cors_origins = [
+            origin.strip() for origin in origins.split(",") if origin.strip()
+        ]
     if os.getenv("PGUARD_DEFAULT_BACKEND"):
         settings.defaults.backend_id = os.environ["PGUARD_DEFAULT_BACKEND"].strip()
     if os.getenv("PGUARD_DEFAULT_POLICY"):
@@ -161,6 +168,12 @@ def load_guard_settings(settings: GatewaySettings) -> GuardSettings:
     guard = GuardSettings.model_validate(_read_yaml(settings.resolve(settings.external_guard_config)))
     if (override := os.getenv("PGUARD_EXTERNAL_GUARD_ENABLED")) is not None:
         guard = guard.model_copy(update={"enabled": override.strip().lower() in {"1", "true", "yes", "on"}})
+    if base_url := os.getenv("PGUARD_GUARD_BASE_URL", "").strip():
+        guard.service.base_url = base_url
+    if device := os.getenv("PGUARD_GUARD_DEVICE", "").strip():
+        if device not in {"auto", "cpu", "cuda"}:
+            raise ValueError("PGUARD_GUARD_DEVICE must be auto, cpu or cuda")
+        guard.runtime.device = device
     return guard
 
 

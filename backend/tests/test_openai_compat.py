@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.main import app
+from app.main import create_app
 from streaming.sse_parser import iter_sse
 
 
@@ -14,8 +14,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.fixture
 async def client():
-    async with app.router.lifespan_context(app):
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as value:
+    local_app = create_app()
+    async with local_app.router.lifespan_context(local_app):
+        async with AsyncClient(transport=ASGITransport(app=local_app), base_url="http://test") as value:
             login = await value.post("/api/auth/login", json={"username": "PGuard", "password": "123456"})
             value.headers["Authorization"] = f"Bearer {login.json()['token']}"
             yield value

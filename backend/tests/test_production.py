@@ -1,5 +1,6 @@
 import asyncio
 import json
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -66,8 +67,13 @@ async def setup(monkeypatch):
             yield client, runtime, backend, app
 
 
-async def issue(client, name="test app", policy="default"):
-    response = await client.post("/api/applications", json={"name": name, "backend_id": "scoring", "policy_id": policy})
+async def issue(client, name="test app", policy="default", **extra):
+    response = await client.post("/api/applications", json={
+        "name": name,
+        "backend_id": "scoring",
+        "policy_id": policy,
+        **extra,
+    })
     assert response.status_code == 201, response.text
     data = response.json()
     return data["id"], {"Authorization": "Bearer " + data["key"]}
@@ -96,6 +102,70 @@ async def test_binding_precedes_client_routing_and_can_be_revoked(setup):
     assert (await client.get(path, headers=headers)).json()["status"] == "completed"
     assert (await client.delete("/api/applications/" + key_id)).status_code == 204
     assert (await client.get(path, headers=headers)).status_code == 401
+
+
+async def test_application_key_scope_expiry_rate_limit_and_revoke_reason(setup):
+    client, _, _, _ = setup
+    expired_request = await client.post("/api/applications", json={
+        "name": "expired",
+        "backend_id": "scoring",
+        "policy_id": "default",
+        "expires_at": (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+    })
+    assert expired_request.status_code == 400
+    assert expired_request.json()["error"]["code"] == "invalid_expiry"
+
+    _, response_only = await issue(
+        client,
+        "responses only",
+        scopes=["responses"],
+        requests_per_minute=2,
+    )
+    denied = await client.post(
+        "/v1/chat/completions",
+        json={"model": "scoring-model", "messages": [{"role": "user", "content": "Hello"}]},
+        headers=response_only,
+    )
+    assert denied.status_code == 403
+    assert denied.json()["error"]["code"] == "application_scope_denied"
+
+    first = await client.post(
+        "/v1/responses",
+        json={"model": "scoring-model", "input": "Hello"},
+        headers=response_only,
+    )
+    assert first.status_code == 200
+    limited = await client.post(
+        "/v1/responses",
+        json={"model": "scoring-model", "input": "Hello again"},
+        headers=response_only,
+    )
+    assert limited.status_code == 429
+    assert limited.json()["error"]["code"] == "application_rate_limited"
+
+    listing = (await client.get("/api/applications")).json()["applications"]
+    row = next(item for item in listing if item["name"] == "responses only")
+    assert row["last_used_at"]
+    assert row["scopes"] == ["responses"]
+    assert row["requests_per_minute"] == 2
+
+    revoked = await client.request(
+        "DELETE",
+        "/api/applications/" + row["id"],
+        json={"reason": "Scheduled rotation"},
+    )
+    assert revoked.status_code == 204
+    listing = (await client.get("/api/applications")).json()["applications"]
+    row = next(item for item in listing if item["name"] == "responses only")
+    assert row["status"] == "revoked"
+    assert row["revoke_reason"] == "Scheduled rotation"
+    rejected = await client.post(
+        "/v1/responses",
+        json={"model": "scoring-model", "input": "Hello"},
+        headers=response_only,
+    )
+    assert rejected.status_code == 401
+    assert rejected.json()["error"]["code"] == "application_key_revoked"
 
 
 @pytest.mark.parametrize("protocol", ["responses", "chat/completions"])
