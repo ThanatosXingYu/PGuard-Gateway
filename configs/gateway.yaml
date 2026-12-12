@@ -23,6 +23,7 @@ defaults:
   debug_events: false
 
 backends_config: configs/backends.yaml
+external_guard_config: configs/guard.yaml
 policy_configs:
   - configs/policy.default.yaml
   - configs/policy.demo.yaml

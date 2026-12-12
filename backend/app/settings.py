@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 import yaml
 from dotenv import load_dotenv
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,6 +59,7 @@ class GatewaySettings(BaseModel):
     data: DataSettings = Field(default_factory=DataSettings)
     defaults: DefaultSettings = Field(default_factory=DefaultSettings)
     limits: LimitSettings = Field(default_factory=LimitSettings)
+    external_guard_config: Path = Path("configs/guard.yaml")
     backends_config: Path = Path("configs/backends.yaml")
     policy_configs: list[Path] = Field(default_factory=list)
     deployment: Literal["development", "production"] = "development"
@@ -66,6 +67,53 @@ class GatewaySettings(BaseModel):
 
     def resolve(self, path: Path) -> Path:
         return path if path.is_absolute() else ROOT / path
+
+
+class GuardServiceSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base_url: str = "http://127.0.0.1:8010"
+    health_path: str = "/health"
+    timeout_seconds: int = Field(30, ge=1, le=300)
+
+
+class GuardRuntimeSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    venv: Path = Path("temp/guard-venv")
+    device: Literal["auto", "cpu", "cuda"] = "auto"
+    dtype: Literal["auto", "bfloat16", "float16", "float32"] = "auto"
+    score_window_chars: int = Field(64, ge=8, le=4096)
+    max_sessions: int = Field(64, ge=1, le=1024)
+    session_ttl_seconds: int = Field(900, ge=30, le=86400)
+
+
+class GuardMappingSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    severity_scores: dict[str, float]
+    query_categories: dict[str, str]
+    response_categories: dict[str, str]
+
+
+class GuardSettings(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    version: Literal[1] = 1
+    enabled: bool = True
+    manifest: Path
+    service: GuardServiceSettings = Field(default_factory=GuardServiceSettings)
+    runtime: GuardRuntimeSettings = Field(default_factory=GuardRuntimeSettings)
+    mapping: GuardMappingSettings
+
+    @model_validator(mode="after")
+    def validate_mapping(self) -> "GuardSettings":
+        required = {"Safe", "Controversial", "Unsafe"}
+        if set(self.mapping.severity_scores) != required:
+            raise ValueError("guard severity mapping must define Safe, Controversial and Unsafe")
+        if any(not 0 <= score <= 1 for score in self.mapping.severity_scores.values()):
+            raise ValueError("guard severity scores must be between 0 and 1")
+        return self
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
@@ -106,6 +154,26 @@ def load_settings(path: Path | None = None) -> GatewaySettings:
         settings.resolve(directory).mkdir(parents=True, exist_ok=True)
     settings.resolve(settings.data.audit_db).parent.mkdir(parents=True, exist_ok=True)
     return settings
+
+
+def load_guard_settings(settings: GatewaySettings) -> GuardSettings:
+    return GuardSettings.model_validate(_read_yaml(settings.resolve(settings.external_guard_config)))
+
+
+def load_guard_adapter_config(settings: GatewaySettings) -> dict[str, Any] | None:
+    guard = load_guard_settings(settings)
+    if not guard.enabled:
+        return None
+    manifest = _read_yaml(settings.resolve(guard.manifest))
+    model = manifest.get("model") or {}
+    model_dir = os.getenv("PGUARD_GUARD_MODEL_DIR", "").strip() or model.get("destination")
+    payload = guard.model_dump(mode="json")
+    payload.update({
+        "model_id": model.get("id"),
+        "revision": model.get("revision"),
+        "model_dir": model_dir,
+    })
+    return payload
 
 
 def load_backends(settings: GatewaySettings) -> dict[str, dict[str, Any]]:

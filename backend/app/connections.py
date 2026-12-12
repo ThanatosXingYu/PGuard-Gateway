@@ -117,7 +117,7 @@ class Connections:
             runtime.egress.check(str(form.options.proxy))
         config = self.adapter_config(row)
         from adapters.factory import create_backend
-        adapter = create_backend(backend_id, config, runtime.egress)
+        adapter = create_backend(backend_id, config, runtime.egress, runtime.external_guard_config)
         prefs = self.preferences.model_copy(update={"default_backend": backend_id}) if form.make_default else self.preferences
         self.commit({**self.models, backend_id: row}, prefs)
         runtime.backend_configs[backend_id] = config

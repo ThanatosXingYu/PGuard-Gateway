@@ -9,7 +9,12 @@ from .mock_guard import MockGuardBackend
 from .openai_compatible import OpenAICompatibleBackend
 
 
-def create_backend(backend_id: str, config: dict[str, Any], egress: ModelEgress | None = None) -> GuardBackend:
+def create_backend(
+    backend_id: str,
+    config: dict[str, Any],
+    egress: ModelEgress | None = None,
+    external_guard: dict[str, Any] | None = None,
+) -> GuardBackend:
     backend_type = config.get("type")
     if backend_type == BackendType.MOCK_GUARD:
         return MockGuardBackend(config)
@@ -18,7 +23,12 @@ def create_backend(backend_id: str, config: dict[str, Any], egress: ModelEgress 
         BackendType.REMOTE_OPENAI,
         BackendType.NATIVE_SGLANG,
     }:
-        return OpenAICompatibleBackend(backend_id, config, egress=egress)
+        backend = OpenAICompatibleBackend(backend_id, config, egress=egress)
+        if external_guard and backend.mode == "proxy":
+            from .external_guard import ExternalGuardBackend
+
+            return ExternalGuardBackend(backend, external_guard)
+        return backend
     if backend_type == BackendType.LOCAL_HF:
         from .local_hf_qwen3 import LocalHFQwen3Backend
 

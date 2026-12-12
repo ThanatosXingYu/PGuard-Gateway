@@ -10,11 +10,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.errors import GatewayError, gateway_error_handler
 from app.auth import AuthManager
+from app.guard_manager import GuardManager
 from app.request_limits import RequestLimits
 from app.runtime import GatewayRuntime
 from api.auth import router as auth_router
 from api.admin import router as admin_router
 from api.discovery import router as discovery_router
+from api.guard import router as guard_router
 from api.openai_compat import router as openai_router
 
 
@@ -23,6 +25,13 @@ async def lifespan(app: FastAPI):
     runtime = GatewayRuntime()
     runtime_dir = runtime.settings.resolve(runtime.settings.data.runtime_dir)
     app.state.runtime = runtime
+    from app.settings import load_guard_settings
+
+    runtime.guard = GuardManager(
+        runtime.settings,
+        load_guard_settings(runtime.settings),
+        runtime.external_guard_config,
+    )
     app.state.auth = AuthManager(
         runtime.production,
         runtime_dir / "auth-sessions.json",
@@ -61,6 +70,7 @@ def create_app() -> FastAPI:
     app.include_router(openai_router)
     app.include_router(admin_router)
     app.include_router(discovery_router)
+    app.include_router(guard_router)
     app.include_router(auth_router)
 
     return app

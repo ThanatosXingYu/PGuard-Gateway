@@ -104,6 +104,7 @@ class GenerationSession:
         self.first_text_at: float | None = None
         self.text_parts: list[str] = []
         self.risk_events: list[dict[str, Any]] = []
+        self.guard_trace: list[dict[str, Any]] = []
         self.tool_calls: list[dict[str, Any]] = []
         self.usage = TokenUsage()
         self.blocked = False
@@ -167,9 +168,25 @@ class GenerationSession:
             else:
                 self.score_failures[stage] += 1
         hits = matching_rules(self.policy, stage, scores)
+        hit = hits[0] if hits else None
+        if payload.get("guard_model"):
+            self.guard_trace.append({
+                "stage": stage.value,
+                "token_index": token_index,
+                "guard_model": payload.get("guard_model"),
+                "guard_revision": payload.get("guard_revision"),
+                "guard_device": payload.get("guard_device"),
+                "risk_level": payload.get("native_risk_level"),
+                "native_category": payload.get("native_category"),
+                "native_confidence": payload.get("native_confidence"),
+                "category": hit.rule.category if hit else payload.get("category"),
+                "score": round(hit.score if hit else float(payload.get("score", 0)), 6),
+                "action": hit.rule.action.value if hit else None,
+                "threshold": hit.rule.threshold if hit else None,
+                "latency_ms": payload.get("guard_latency_ms"),
+            })
         if not hits:
             return None
-        hit = hits[0]
         event = {
             **self._hit_event(hit, stage, token_index),
             "matched_rules": [
@@ -260,6 +277,11 @@ class GenerationSession:
             "observed_chunks": self.text_observed,
             "discarded_chunks": self.discarded_chunks,
             "reason": self.failure or self.stop_reason or (self.highest.rule.id if self.highest else None),
+            "guard": {
+                "model": self.guard_trace[0]["guard_model"] if self.guard_trace else None,
+                "revision": self.guard_trace[0]["guard_revision"] if self.guard_trace else None,
+                "events": self.guard_trace,
+            },
         }
 
     def reject(self, reason: str, stage: Stage | None = None) -> None:

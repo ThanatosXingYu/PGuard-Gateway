@@ -37,6 +37,7 @@ class BackendType(StrEnum):
     LOCAL_OPENAI = "local_openai_compatible"
     REMOTE_OPENAI = "remote_openai_compatible"
     LOCAL_HF = "local_hf_pguard"
+    EXTERNAL_GUARD = "external_guard"
 
 
 class InputItem(BaseModel):
@@ -179,7 +180,7 @@ class BackendHealth(BaseModel):
     label: str
     type: str
     status: Literal["ok", "unreachable", "not_configured", "error", "unchecked"]
-    mode: Literal["native_sglang", "mock_native", "hf_local", "proxy"]
+    mode: Literal["native_sglang", "mock_native", "hf_local", "proxy", "external_guard"]
     model: str | None = None
     variant: str | None = None
     guard_head: str | None = None
@@ -187,6 +188,10 @@ class BackendHealth(BaseModel):
     native_streaming: bool = False
     interrupt_policy: bool = False
     query_scoring: bool = False
+    guard_model: str | None = None
+    guard_status: str | None = None
+    guard_device: str | None = None
+    guard_revision: str | None = None
     probes: dict[str, Literal["verified", "missing", "failed", "unchecked"]] = Field(default_factory=dict)
     capabilities: dict[str, bool] = Field(default_factory=dict)
     detail: str | None = None
