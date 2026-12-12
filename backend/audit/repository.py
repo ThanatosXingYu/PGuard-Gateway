@@ -75,6 +75,7 @@ class AuditRepository:
     @staticmethod
     def _where(
         *,
+        ids: list[str] | None = None,
         action: str | None = None,
         policy_id: str | None = None,
         query: str | None = None,
@@ -86,6 +87,10 @@ class AuditRepository:
     ) -> tuple[str, list[Any]]:
         clauses: list[str] = []
         params: list[Any] = []
+        if ids:
+            placeholders = ",".join("?" for _ in ids)
+            clauses.append(f"request_id IN ({placeholders})")
+            params.extend(ids)
         if action:
             clauses.append("action = ?")
             params.append(action)
@@ -281,4 +286,77 @@ class AuditRepository:
         record.pop("raw_prompt", None)
         record.pop("raw_response", None)
         return record
+
+    def export_rows(
+        self,
+        *,
+        ids: list[str] | None = None,
+        action: str | None = None,
+        policy_id: str | None = None,
+        query: str | None = None,
+        category: str | None = None,
+        mode: str | None = None,
+        status: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        sort: str = "newest",
+        limit: int = 10_000,
+    ) -> list[dict[str, Any]]:
+        where, params = self._where(
+            ids=ids,
+            action=action,
+            policy_id=policy_id,
+            query=query,
+            category=category,
+            mode=mode,
+            status=status,
+            date_from=date_from,
+            date_to=date_to,
+        )
+        ordering = {
+            "newest": "created_at DESC",
+            "oldest": "created_at ASC",
+            "latency": "total_ms DESC NULLS LAST, created_at DESC",
+        }.get(sort, "created_at DESC")
+        with self._connect() as connection:
+            rows = connection.execute(
+                f"SELECT * FROM requests {where} ORDER BY {ordering} LIMIT ?",
+                (*params, max(1, min(limit, 20_000))),
+            ).fetchall()
+        result = [self._row(row) for row in rows]
+        for item in result:
+            item.pop("raw_prompt", None)
+            item.pop("raw_response", None)
+        return result
+
+    def usage_groups(self, days: int = 14, current: datetime | None = None) -> list[dict[str, Any]]:
+        local_zone = timezone(timedelta(hours=self.timezone_offset_hours))
+        local_now = (current or datetime.now(timezone.utc)).astimezone(local_zone)
+        start_day = local_now.date() - timedelta(days=max(1, days) - 1)
+        start = datetime.combine(start_day, time.min, tzinfo=local_zone).astimezone(timezone.utc)
+        modifier = f"{self.timezone_offset_hours:+d} hours"
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT
+                    date(datetime(created_at, ?)) AS usage_date,
+                    backend_id,
+                    model,
+                    CASE
+                        WHEN protection IS NOT NULL AND json_valid(protection)
+                        THEN json_extract(protection, '$.application_id')
+                        ELSE NULL
+                    END AS application_id,
+                    COUNT(*) AS requests,
+                    COALESCE(SUM(input_tokens), 0) AS input_tokens,
+                    COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                    SUM(CASE WHEN status NOT IN ('completed', 'blocked') THEN 1 ELSE 0 END) AS failures
+                FROM requests
+                WHERE created_at >= ?
+                GROUP BY usage_date, backend_id, model, application_id
+                ORDER BY usage_date ASC
+                """,
+                (modifier, start.isoformat()),
+            ).fetchall()
+        return [dict(row) for row in rows]
 

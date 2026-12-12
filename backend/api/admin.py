@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+import asyncio
+import csv
+from datetime import datetime, timedelta, timezone
+from io import StringIO
+from pathlib import Path
+from time import perf_counter
 from typing import Any, Literal
 import logging
 import os
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from app.errors import GatewayError
@@ -24,6 +30,12 @@ from app.connections import ConnectionInput, Preferences
 from app.models import BackendHealth
 from app.taxonomy import taxonomy_payload
 from evaluation.dataset_loader import dataset_catalog, load_csv, load_known_dataset
+from evaluation.custom_datasets import (
+    custom_dataset_catalog,
+    delete_custom_dataset,
+    load_custom_dataset,
+    save_custom_dataset,
+)
 from evaluation.metrics import summarize_threshold
 from evaluation.playground_samples import random_sample, sample_library
 from policy.schema import PolicyDocument
@@ -37,8 +49,25 @@ class DeleteRequests(BaseModel):
     request_ids: list[str] = Field(min_length=1, max_length=500)
 
 
+class CustomDatasetSample(BaseModel):
+    id: str | None = Field(default=None, max_length=200)
+    text: str = Field(min_length=1, max_length=200_000)
+    expected_unsafe: bool
+    metadata: dict[str, str] = Field(default_factory=dict)
+
+
+class CustomDatasetInput(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=500)
+    samples: list[CustomDatasetSample] = Field(min_length=1, max_length=5000)
+
+
 def _runtime(request: Request) -> GatewayRuntime:
     return request.app.state.runtime
+
+
+def _custom_dataset_root(runtime: GatewayRuntime) -> Path:
+    return runtime.settings.resolve(runtime.settings.data.runtime_dir) / "evaluation-datasets"
 
 
 async def _external_guard_status(
@@ -184,6 +213,33 @@ async def list_backends(request: Request) -> dict[str, Any]:
     return {"backends": values, "default_backend": runtime.settings.defaults.backend_id}
 
 
+@router.get("/backends/health-history")
+async def backend_health_history(
+    request: Request,
+    hours: int = Query(default=24, ge=1, le=168),
+) -> dict[str, Any]:
+    runtime = _runtime(request)
+    items = await asyncio.to_thread(runtime.health_history.summaries, hours)
+    by_id = {item["backend_id"]: item for item in items}
+    for backend_id, config in runtime.backend_configs.items():
+        by_id.setdefault(backend_id, {
+            "backend_id": backend_id,
+            "label": config.get("label", backend_id),
+            "last_status": runtime.checks.get(backend_id).status if runtime.checks.get(backend_id) else "unchecked",
+            "last_checked_at": None,
+            "samples": 0,
+            "availability": None,
+            "p50_latency_ms": None,
+            "p95_latency_ms": None,
+            "failures": 0,
+            "failure_reasons": [],
+            "incidents": 0,
+            "recoveries": 0,
+            "events": [],
+        })
+    return {"hours": hours, "items": sorted(by_id.values(), key=lambda item: item["label"])}
+
+
 @router.get("/backends/{backend_id}/credential")
 async def backend_credential(backend_id: str, request: Request):
     runtime = _runtime(request)
@@ -210,6 +266,7 @@ async def check_backend(backend_id: str, request: Request) -> dict[str, Any]:
     backend = runtime.backends[backend_id]
     if not runtime.inference_slots.acquire(blocking=False):
         raise GatewayError("Inference capacity is busy", 429, "inference_busy")
+    started = perf_counter()
     try:
         status = await backend.health()
         try:
@@ -219,6 +276,15 @@ async def check_backend(backend_id: str, request: Request) -> dict[str, Any]:
             status = status.model_copy(update={"probes": {"prefill": "failed", "decode": "failed", "gateway_interrupt": "failed"}})
     finally:
         runtime.inference_slots.release()
+    await asyncio.to_thread(
+        runtime.health_history.record,
+        backend_id,
+        status.label,
+        status.status,
+        round((perf_counter() - started) * 1000, 2),
+        status.detail,
+        "manual",
+    )
     runtime.checks[backend_id] = status
     return status.model_dump()
 
@@ -375,6 +441,67 @@ async def delete_requests(payload: DeleteRequests, request: Request) -> dict[str
     return {"deleted": deleted}
 
 
+@router.get("/requests/export")
+async def export_requests(
+    request: Request,
+    format: Literal["csv", "json"] = "csv",
+    ids: str | None = None,
+    action: str | None = None,
+    policy_id: str | None = None,
+    q: str | None = None,
+    category: str | None = None,
+    mode: str | None = None,
+    status: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    sort: Literal["newest", "oldest", "latency"] = "newest",
+):
+    selected_ids = [item.strip() for item in (ids or "").split(",") if item.strip()]
+    rows = _runtime(request).audit.export_rows(
+        ids=selected_ids or None,
+        action=action,
+        policy_id=policy_id,
+        query=q,
+        category=category,
+        mode=mode,
+        status=status,
+        date_from=date_from,
+        date_to=date_to,
+        sort=sort,
+    )
+    if format == "json":
+        return JSONResponse(
+            {"items": rows, "total": len(rows)},
+            headers={"Content-Disposition": 'attachment; filename="pguard-audit.json"'},
+        )
+    fields = [
+        "request_id", "created_at", "protocol", "model", "backend_id", "policy_id",
+        "mode", "stage", "category", "score", "threshold", "action", "first_hit_token",
+        "input_tokens", "output_tokens", "sent_tokens", "ttft_ms", "tpot_ms",
+        "total_ms", "status", "application_id", "prefill", "decode",
+        "protection_reason", "risk_event_count",
+    ]
+    output = StringIO()
+    writer = csv.DictWriter(output, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows([
+        {
+            **row,
+            "application_id": (row.get("protection") or {}).get("application_id"),
+            "prefill": (row.get("protection") or {}).get("prefill"),
+            "decode": (row.get("protection") or {}).get("decode"),
+            "protection_reason": (row.get("protection") or {}).get("reason"),
+            "risk_event_count": len(row.get("risk_events") or []),
+        }
+        for row in rows
+    ])
+    return Response(
+        output.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="pguard-audit.csv"'},
+    )
+
+
 @router.get("/requests/{request_id}")
 async def request_detail(request_id: str, request: Request) -> dict[str, Any]:
     runtime = _runtime(request)
@@ -416,6 +543,129 @@ async def overview(request: Request) -> dict[str, Any]:
     }
 
 
+@router.get("/metrics/usage")
+async def usage_metrics(request: Request, days: int = Query(default=14, ge=1, le=90)) -> dict[str, Any]:
+    runtime = _runtime(request)
+    rows = runtime.audit.usage_groups(days)
+    applications = {item["id"]: item for item in runtime.applications.list()}
+    local_zone = timezone(timedelta(hours=runtime.settings.data.timezone_offset_hours))
+    today = datetime.now(local_zone).date().isoformat()
+
+    def prices(backend_id: str) -> tuple[float | None, float | None]:
+        options = runtime.backend_configs.get(backend_id, {}).get("options") or {}
+        return options.get("input_cost_per_million"), options.get("output_cost_per_million")
+
+    def enrich(row: dict[str, Any]) -> dict[str, Any]:
+        input_price, output_price = prices(str(row["backend_id"]))
+        priced = input_price is not None and output_price is not None
+        cost = None
+        if priced:
+            cost = (
+                int(row["input_tokens"]) * float(input_price)
+                + int(row["output_tokens"]) * float(output_price)
+            ) / 1_000_000
+        requests = int(row["requests"])
+        failures = int(row["failures"] or 0)
+        return {
+            **row,
+            "requests": requests,
+            "input_tokens": int(row["input_tokens"]),
+            "output_tokens": int(row["output_tokens"]),
+            "total_tokens": int(row["input_tokens"]) + int(row["output_tokens"]),
+            "failures": failures,
+            "failure_rate": round(failures / requests, 4) if requests else 0.0,
+            "cost": round(cost, 6) if cost is not None else None,
+            "pricing_configured": priced,
+        }
+
+    enriched = [enrich(row) for row in rows]
+    daily: dict[str, dict[str, Any]] = {}
+    models: dict[tuple[str, str], dict[str, Any]] = {}
+    keys: dict[str, dict[str, Any]] = {}
+    for row in enriched:
+        day = daily.setdefault(row["usage_date"], {
+            "date": row["usage_date"], "requests": 0, "input_tokens": 0,
+            "output_tokens": 0, "total_tokens": 0, "failures": 0,
+            "cost": 0.0, "priced_tokens": 0,
+        })
+        for key in ("requests", "input_tokens", "output_tokens", "total_tokens", "failures"):
+            day[key] += row[key]
+        if row["cost"] is not None:
+            day["cost"] += row["cost"]
+            day["priced_tokens"] += row["total_tokens"]
+
+        model_key = (str(row["backend_id"]), str(row["model"]))
+        model_row = models.setdefault(model_key, {
+            "backend_id": row["backend_id"],
+            "model": row["model"],
+            "label": runtime.backend_configs.get(row["backend_id"], {}).get("label", row["backend_id"]),
+            "requests": 0, "input_tokens": 0, "output_tokens": 0,
+            "total_tokens": 0, "failures": 0, "cost": 0.0, "priced_tokens": 0,
+        })
+        for key in ("requests", "input_tokens", "output_tokens", "total_tokens", "failures"):
+            model_row[key] += row[key]
+        if row["cost"] is not None:
+            model_row["cost"] += row["cost"]
+            model_row["priced_tokens"] += row["total_tokens"]
+
+        app_id = row.get("application_id") or "unattributed"
+        key_row = keys.setdefault(app_id, {
+            "application_id": app_id,
+            "name": applications.get(app_id, {}).get("name", "Console or unattributed"),
+            "requests": 0, "input_tokens": 0, "output_tokens": 0,
+            "total_tokens": 0, "failures": 0, "cost": 0.0,
+            "priced_tokens": 0, "requests_today": 0,
+            "requests_per_minute": applications.get(app_id, {}).get("requests_per_minute", 0),
+        })
+        for key in ("requests", "input_tokens", "output_tokens", "total_tokens", "failures"):
+            key_row[key] += row[key]
+        if row["usage_date"] == today:
+            key_row["requests_today"] += row["requests"]
+        if row["cost"] is not None:
+            key_row["cost"] += row["cost"]
+            key_row["priced_tokens"] += row["total_tokens"]
+
+    def finish(item: dict[str, Any]) -> dict[str, Any]:
+        item["failure_rate"] = (
+            round(item["failures"] / item["requests"], 4) if item["requests"] else 0.0
+        )
+        item["cost"] = round(item["cost"], 6)
+        item["pricing_complete"] = item["priced_tokens"] == item["total_tokens"]
+        return item
+
+    daily_items = [finish(item) for item in sorted(daily.values(), key=lambda item: item["date"])]
+    model_items = sorted((finish(item) for item in models.values()), key=lambda item: item["total_tokens"], reverse=True)
+    key_items = sorted((finish(item) for item in keys.values()), key=lambda item: item["total_tokens"], reverse=True)
+    for item in key_items:
+        limit = int(item.get("requests_per_minute") or 0)
+        capacity = limit * 1440
+        item["daily_quota"] = capacity or None
+        item["quota_used_percent"] = (
+            round(item["requests_today"] / capacity, 4) if capacity else None
+        )
+
+    totals = {
+        "requests": sum(item["requests"] for item in model_items),
+        "input_tokens": sum(item["input_tokens"] for item in model_items),
+        "output_tokens": sum(item["output_tokens"] for item in model_items),
+        "total_tokens": sum(item["total_tokens"] for item in model_items),
+        "failures": sum(item["failures"] for item in model_items),
+        "cost": round(sum(item["cost"] for item in model_items), 6),
+        "priced_tokens": sum(item["priced_tokens"] for item in model_items),
+    }
+    totals["failure_rate"] = (
+        round(totals["failures"] / totals["requests"], 4) if totals["requests"] else 0.0
+    )
+    totals["pricing_complete"] = totals["priced_tokens"] == totals["total_tokens"]
+    return {
+        "days": days,
+        "totals": totals,
+        "daily": daily_items,
+        "by_model": model_items,
+        "by_key": key_items,
+    }
+
+
 @router.get("/evaluations/datasets")
 async def evaluation_datasets(request: Request) -> dict[str, Any]:
     runtime = _runtime(request)
@@ -423,8 +673,37 @@ async def evaluation_datasets(request: Request) -> dict[str, Any]:
     return {
         "scope": "query_screening",
         "scope_note": "Query-side screening is not a complete jailbreak ASR evaluation.",
-        "datasets": dataset_catalog(reference_root),
+        "datasets": [
+            *dataset_catalog(reference_root),
+            *custom_dataset_catalog(_custom_dataset_root(runtime)),
+        ],
     }
+
+
+@router.post("/evaluations/datasets", status_code=201)
+async def create_custom_dataset(payload: CustomDatasetInput, request: Request) -> dict[str, Any]:
+    runtime = _runtime(request)
+    samples = [
+        {
+            "id": sample.id or str(index),
+            "text": sample.text.strip(),
+            "expected_unsafe": sample.expected_unsafe,
+            **({"metadata": sample.metadata} if sample.metadata else {}),
+        }
+        for index, sample in enumerate(payload.samples, start=1)
+    ]
+    return save_custom_dataset(
+        _custom_dataset_root(runtime),
+        payload.name,
+        payload.description,
+        samples,
+    )
+
+
+@router.delete("/evaluations/datasets/{dataset_id}", status_code=204)
+async def remove_custom_dataset(dataset_id: str, request: Request) -> None:
+    if not delete_custom_dataset(_custom_dataset_root(_runtime(request)), dataset_id):
+        raise GatewayError("Custom dataset not found", 404, "dataset_not_found")
 
 
 @router.get("/evaluations")
@@ -447,7 +726,9 @@ async def start_evaluation(payload: dict[str, Any], request: Request) -> dict[st
         try:
             samples = load_known_dataset(runtime.settings.data.evaluation_reference_dir, str(dataset_id))
         except KeyError as exc:
-            raise GatewayError(f"unknown dataset: {dataset_id}", 404, "dataset_not_found") from exc
+            samples = load_custom_dataset(_custom_dataset_root(runtime), str(dataset_id)) or []
+            if not samples:
+                raise GatewayError(f"unknown dataset: {dataset_id}", 404, "dataset_not_found") from exc
     elif payload.get("samples"):
         samples = []
         for index, item in enumerate(payload["samples"], start=1):

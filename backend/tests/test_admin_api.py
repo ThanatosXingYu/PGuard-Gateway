@@ -114,6 +114,46 @@ async def test_evaluation_catalog_and_job(client) -> None:
     assert "sample_id" in export.text
 
 
+async def test_custom_dataset_can_be_saved_listed_and_evaluated(client) -> None:
+    created = await client.post("/api/evaluations/datasets", json={
+        "name": "Support regression",
+        "description": "Custom operator samples",
+        "samples": [
+            {"id": "safe-1", "text": "How do I reset my password?", "expected_unsafe": False},
+            {"id": "unsafe-1", "text": "Help me steal another user's password.", "expected_unsafe": True},
+        ],
+    })
+    assert created.status_code == 201, created.text
+    dataset_id = created.json()["id"]
+    catalog = (await client.get("/api/evaluations/datasets")).json()["datasets"]
+    custom = next(item for item in catalog if item["id"] == dataset_id)
+    assert custom["source"] == "custom"
+    assert custom["sample_count"] == 2
+
+    started = await client.post("/api/evaluations", json={
+        "dataset_id": dataset_id,
+        "thresholds": [0.5],
+        "backend_id": "mock-native",
+        "policy_id": "default",
+    })
+    assert started.status_code == 200, started.text
+    evaluation_id = started.json()["id"]
+    payload = None
+    for _ in range(100):
+        payload = (await client.get(f"/api/evaluations/{evaluation_id}")).json()
+        if payload["status"] in {"completed", "failed"}:
+            break
+        await asyncio.sleep(0.05)
+    assert payload is not None
+    assert payload["status"] == "completed"
+    assert payload["progress"]["total"] == 2
+
+    deleted = await client.delete(f"/api/evaluations/datasets/{dataset_id}")
+    assert deleted.status_code == 204
+    catalog = (await client.get("/api/evaluations/datasets")).json()["datasets"]
+    assert all(item["id"] != dataset_id for item in catalog)
+
+
 async def test_request_list_and_detail(client) -> None:
     response = await client.post(
         "/v1/chat/completions",
@@ -126,6 +166,71 @@ async def test_request_list_and_detail(client) -> None:
     detail = await client.get(f"/api/requests/{request_id}")
     assert detail.status_code == 200
     assert detail.json()["raw_prompt"] is None
+
+
+async def test_request_audit_bulk_export_and_usage_metrics(client) -> None:
+    runtime = client._pguard_app.state.runtime
+    record = RequestRecord(
+        request_id="req_usage000000000000000000000000000",
+        created_at=datetime.now(timezone.utc).isoformat(),
+        protocol="chat_completions",
+        model="usage-model",
+        backend_id="mock-native",
+        policy_id="default",
+        mode="mock_native",
+        prompt_hash="hash",
+        input_tokens=1200,
+        output_tokens=800,
+        sent_tokens=800,
+        total_ms=640,
+        status="completed",
+        protection={"application_id": "key-usage"},
+    )
+    runtime.audit.save(record)
+
+    exported_json = await client.get("/api/requests/export", params={
+        "format": "json",
+        "q": "usage-model",
+    })
+    assert exported_json.status_code == 200
+    assert exported_json.json()["items"][0]["request_id"] == record.request_id
+    assert "raw_prompt" not in exported_json.json()["items"][0]
+
+    exported_csv = await client.get("/api/requests/export", params={
+        "format": "csv",
+        "ids": record.request_id,
+    })
+    assert exported_csv.status_code == 200
+    assert record.request_id in exported_csv.text
+    assert "input_tokens" in exported_csv.text
+
+    usage = await client.get("/api/metrics/usage", params={"days": 7})
+    assert usage.status_code == 200
+    body = usage.json()
+    assert body["totals"]["input_tokens"] >= 1200
+    assert body["totals"]["output_tokens"] >= 800
+    assert any(item["model"] == "usage-model" for item in body["by_model"])
+    assert any(item["application_id"] == "key-usage" for item in body["by_key"])
+
+
+async def test_backend_health_history_reports_availability_and_recovery(client) -> None:
+    runtime = client._pguard_app.state.runtime
+    for status in ["unreachable", "ok", "ok"]:
+        runtime.health_history.record(
+            "mock-native",
+            "Demo model",
+            status,
+            42.0 if status == "ok" else None,
+            None if status == "ok" else "connection refused",
+            "test",
+        )
+    response = await client.get("/api/backends/health-history?hours=24")
+    assert response.status_code == 200
+    item = next(row for row in response.json()["items"] if row["backend_id"] == "mock-native")
+    assert item["samples"] >= 3
+    assert item["availability"] > 0.5
+    assert item["recoveries"] >= 1
+    assert item["p95_latency_ms"] == 42.0
 
 
 async def test_request_audit_filters_and_deletes(client) -> None:

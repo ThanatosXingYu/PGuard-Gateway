@@ -228,6 +228,19 @@ async def serve(request, normalized, policy, principal):
                 raise GatewayError("Audit write failed", 503, "audit_write_failed") from exc
             if record.status != "in_progress":
                 finished = True
+                if record.output_tokens > 0 or record.status not in {"completed", "blocked"}:
+                    backend = runtime.backends.get(record.backend_id)
+                    await asyncio.to_thread(
+                        runtime.health_history.record,
+                        record.backend_id,
+                        runtime.backend_configs.get(record.backend_id, {}).get(
+                            "label", getattr(backend, "label", record.backend_id),
+                        ),
+                        "ok" if record.status in {"completed", "blocked"} else "error",
+                        record.total_ms,
+                        None if record.status in {"completed", "blocked"} else record.status,
+                        "request",
+                    )
 
     async def status(code):
         session.failure = code

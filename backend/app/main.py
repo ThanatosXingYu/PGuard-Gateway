@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+import os
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -33,6 +34,8 @@ def create_app(config_path=None) -> FastAPI:
             runtime.production,
             runtime_dir / "auth-sessions.json",
         )
+        if not os.getenv("PYTEST_CURRENT_TEST"):
+            runtime.start_health_monitor()
         warmup = asyncio.create_task(runtime.guard.status())
         try:
             yield

@@ -25,6 +25,8 @@ class ModelOptions(BaseModel):
     connect_delay_ms: int | None = Field(None, ge=0, le=60000)
     empty_delay_ms: int | None = Field(None, ge=0, le=60000)
     stream_delay_ms: int | None = Field(None, ge=0, le=60000)
+    input_cost_per_million: float | None = Field(None, ge=0, le=1_000_000)
+    output_cost_per_million: float | None = Field(None, ge=0, le=1_000_000)
 
     @model_validator(mode="after")
     def validate_transport(self):
