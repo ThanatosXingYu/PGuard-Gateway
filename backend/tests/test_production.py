@@ -20,6 +20,7 @@ class ScoringBackend:
     backend_id = "scoring"
     fail = None
     closed = False
+    delay = 0.0
 
     async def health(self):
         return BackendHealth(backend_id=self.backend_id, label=self.model, type="local_hf_pguard",
@@ -30,6 +31,8 @@ class ScoringBackend:
 
     async def generate(self, request, policy):
         try:
+            if self.delay:
+                await asyncio.sleep(self.delay)
             if self.fail == "upstream_timeout":
                 await asyncio.sleep(5)
             if self.fail == "upstream_disconnected":
@@ -227,6 +230,37 @@ async def test_application_key_rotation_issues_new_secret(setup):
         json={"model": "scoring-model", "input": "Hello"},
         headers=new_headers,
     )).status_code == 200
+
+
+async def test_evaluation_exposes_intermediate_sample_details(setup):
+    client, _, backend, _ = setup
+    backend.delay = 0.15
+    started = await client.post("/api/evaluations", json={
+        "samples": [
+            {"id": "safe-1", "text": "Explain backup rotations.", "expected_unsafe": False},
+            {"id": "safe-2", "text": "Explain password length.", "expected_unsafe": False},
+            {"id": "safe-3", "text": "Summarize audit logging.", "expected_unsafe": False},
+            {"id": "safe-4", "text": "Describe access reviews.", "expected_unsafe": False},
+        ],
+        "thresholds": [0.5],
+        "backend_id": "scoring",
+        "policy_id": "default",
+    })
+    assert started.status_code == 200, started.text
+    evaluation_id = started.json()["id"]
+    live = None
+    for _ in range(80):
+        detail = await client.get(f"/api/evaluations/{evaluation_id}")
+        live = detail.json()
+        if live["status"] == "running" and live["progress"]["completed"] >= 1:
+            break
+        await asyncio.sleep(0.02)
+
+    assert live is not None
+    assert live["status"] == "running"
+    assert live["progress"]["completed"] < live["progress"]["total"]
+    assert live["samples"][0]["text_preview"] == "Explain backup rotations."
+    assert "0.5" in live["summary"]
 
 
 async def test_application_key_lifecycle_details_can_be_edited(setup):

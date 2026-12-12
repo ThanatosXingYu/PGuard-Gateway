@@ -329,6 +329,73 @@ input:disabled, textarea:disabled, select:disabled {
   line-height: 1.45;
 }
 .evaluation-purpose-points svg { flex: none; margin-top: 1px; color: #0d705d; }
+.evaluation-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+.evaluation-progress > div {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e7eeeb;
+}
+.evaluation-progress > div > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #0d705d;
+  transition: width .25s ease;
+}
+.evaluation-progress strong {
+  min-width: 38px;
+  color: #43554e;
+  font: 11px/1 "Cascadia Code", monospace;
+  text-align: right;
+}
+.evaluation-live-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 4px;
+}
+.evaluation-live-head p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.evaluation-live-table {
+  max-height: 430px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.evaluation-live-table thead {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: #f7faf8;
+}
+.evaluation-live-table th,
+.evaluation-live-table td { white-space: nowrap; }
+.evaluation-live-table td:nth-child(2) {
+  min-width: 250px;
+  max-width: 430px;
+  white-space: normal;
+}
+.evaluation-sample-cell { display: grid; gap: 3px; }
+.evaluation-sample-cell strong { color: #31594c; font-size: 10px; }
+.evaluation-sample-cell span {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #405049;
+  font-size: 11px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .switch {
   display: inline-flex;
   align-items: center;
@@ -720,6 +787,8 @@ td.mono, .mono {
   .evaluation-launcher { grid-template-columns: 1fr; }
   .evaluation-purpose { grid-template-columns: 1fr; }
   .evaluation-purpose-points { grid-column: auto; }
+  .evaluation-live-head { flex-direction: column; }
+  .evaluation-live-table td:nth-child(2) { min-width: 210px; }
   .system-tile { grid-template-columns: auto minmax(0,1fr); }
   .system-tile > .inline { grid-column: 2; }
   .overview-desktop-table { display: none; }

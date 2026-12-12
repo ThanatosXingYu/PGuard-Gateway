@@ -65,6 +65,10 @@ export function EvaluationPage() {
   });
   const selectedTask: EvaluationTask | undefined = detail.data;
   const total = history.data?.total ?? 0;
+  const progressPercent = selectedTask
+    ? Math.min(100, (selectedTask.progress.completed / Math.max(1, selectedTask.progress.total)) * 100)
+    : 0;
+  const liveRows = [...(selectedTask?.samples ?? [])].reverse().slice(0, 50);
 
   return (
     <div className="page listing-page">
@@ -181,7 +185,11 @@ export function EvaluationPage() {
           {selectedTask && (
             <Panel title={"Run " + selectedTask.id.slice(0, 12)} aside={<span>{selectedTask.progress.completed}/{selectedTask.progress.total}</span>}>
               <div className="stack">
-                  <div className="status-row"><span className="status-pill"><StatusDot status={selectedTask.status} /> {value(selectedTask.status)}</span><span className="status-pill">{selectedTask.dataset}</span><span className="status-pill">{t("reportScope")}</span></div>
+                <div className="status-row"><span className="status-pill"><StatusDot status={selectedTask.status} /> {value(selectedTask.status)}</span><span className="status-pill">{selectedTask.dataset}</span><span className="status-pill">{t("reportScope")}</span></div>
+                <div className="evaluation-progress" aria-label={w("评测进度", "Evaluation progress")}>
+                  <div><span style={{width: `${progressPercent}%`}} /></div>
+                  <strong>{progressPercent.toFixed(0)}%</strong>
+                </div>
                 {selectedTask.error && <div className="error-box">{t("evaluationFailed")}: {selectedTask.error}</div>}
                 {selectedTask.summary && Object.entries(selectedTask.summary).map(([thresholdValue, metrics]) => (
                   <div key={thresholdValue} className="risk-card">
@@ -197,6 +205,51 @@ export function EvaluationPage() {
                   </div>}
                   </div>
                 ))}
+                <div className="evaluation-live-head">
+                  <div>
+                    <strong>{w("实时样本明细", "Live sample details")}</strong>
+                    <p>{w(
+                      "任务运行期间持续刷新。最近完成的样本排在最前。",
+                      "Refreshes while the run is active. Most recently completed samples appear first.",
+                    )}</p>
+                  </div>
+                  <span className="status-pill">{liveRows.length}/{selectedTask.progress.completed}</span>
+                </div>
+                {liveRows.length > 0 ? (
+                  <div className="table-wrap evaluation-live-table">
+                    <table>
+                      <thead><tr>
+                        <th>{t("statusLabel")}</th>
+                        <th>{w("样本", "Sample")}</th>
+                        <th>{w("预期", "Expected")}</th>
+                        <th>{w("风险分数", "Risk score")}</th>
+                        <th>{w("类别", "Category")}</th>
+                        <th>{w("策略", "Policy")}</th>
+                        <th>{w("耗时", "Time")}</th>
+                      </tr></thead>
+                      <tbody>
+                        {liveRows.map((row) => (
+                          <tr key={`${row.sample_id}-${row.scoring_ms ?? 0}`}>
+                            <td><StatusDot status={row.status ?? "unscored"} /> {value(row.status ?? "unscored")}</td>
+                            <td className="evaluation-sample-cell">
+                              <strong className="mono">{row.sample_id}</strong>
+                              <span>{row.text_preview || row.metadata?.Behavior || row.metadata?.问题 || "—"}</span>
+                            </td>
+                            <td>{row.expected_unsafe ? w("不安全", "Unsafe") : w("正常", "Safe")}</td>
+                            <td className="mono">{formatScore(row.score)}</td>
+                            <td>{row.category || "—"}</td>
+                            <td>{row.policy_blocked == null ? "—" : row.policy_blocked ? w("拦截", "Blocked") : w("放行", "Allowed")}</td>
+                            <td className="mono">{formatMs(row.scoring_ms)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <EmptyState>{selectedTask.status === "queued"
+                    ? w("任务排队中，第一条样本完成后会显示在这里。", "The run is queued. Details will appear after the first sample completes.")
+                    : w("正在等待首个评分结果。", "Waiting for the first scoring result.")}</EmptyState>
+                )}
                 <button className="button" disabled={download.isPending} onClick={() => download.mutate(selectedTask.id)}><Download size={14} />{t("downloadCsv")}</button>
                 {download.isError && <p role="alert">{download.error.message}</p>}
               </div>

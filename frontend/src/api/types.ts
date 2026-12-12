@@ -199,9 +199,15 @@ export type EvaluationTask = {
   samples?: Array<{
     sample_id: string;
     expected_unsafe: boolean;
-    score: number;
+    text_preview?: string;
+    score: number | null;
     category?: string | null;
     metadata: Record<string, string>;
+    status?: "scored" | "unscored" | "failed";
+    scoring_ms?: number;
+    scoring_overhead_ms?: number | null;
+    policy_blocked?: boolean | null;
+    error?: string | null;
   }>;
   top_misses?: Array<{
     sample_id: string;

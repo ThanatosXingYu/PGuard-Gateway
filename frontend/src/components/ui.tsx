@@ -31,7 +31,7 @@ export function Panel({
 
 export function StatusDot({ status }: { status: string }) {
   const color =
-    status === "ok" || status === "completed"
+    status === "ok" || status === "completed" || status === "scored" || status === "active"
       ? "green"
       : status === "review" || status === "running" || status === "queued"
         ? "amber"

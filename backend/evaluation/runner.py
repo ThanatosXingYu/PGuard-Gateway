@@ -188,6 +188,8 @@ class EvaluationManager:
                 row = {
                     "sample_id": sample.sample_id,
                     "expected_unsafe": sample.expected_unsafe,
+                    "text_preview": sample.text[:240],
+                    "metadata": sample.metadata,
                     "score": score,
                     "category": category,
                     "status": "failed" if failure else "scored" if score is not None else "unscored",
@@ -198,8 +200,13 @@ class EvaluationManager:
                 }
                 rows.append(row)
                 payload["progress"]["completed"] = len(rows)
-                if len(rows) % 10 == 0 or len(rows) == len(samples):
+                save_every = 1 if len(samples) <= 250 else 5
+                if len(rows) % save_every == 0 or len(rows) == len(samples):
                     payload["samples"] = rows
+                    payload["summary"] = {
+                        str(threshold): summarize_threshold(rows, threshold)
+                        for threshold in thresholds
+                    }
                     self._save(evaluation_id, payload)
             payload["summary"] = {
                 str(threshold): summarize_threshold(rows, threshold) for threshold in thresholds
