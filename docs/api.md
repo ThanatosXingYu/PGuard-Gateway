@@ -51,6 +51,7 @@ GET    /api/applications
 POST   /api/applications
 PATCH  /api/applications/{id}
 DELETE /api/applications/{id}
+POST   /api/applications/{id}/rotate
 GET    /api/playground/sample
 GET    /api/playground/samples
 GET    /api/backends
@@ -93,17 +94,23 @@ Application key requests accept:
 ```json
 {
   "name": "support-bot",
-  "backend_id": "model-id",
+  "backend_id": null,
   "policy_id": "default",
-  "scopes": ["responses"],
+  "scopes": ["chat", "responses"],
   "expires_at": "2027-01-01T00:00:00Z",
-  "requests_per_minute": 60
+  "requests_per_minute": 0
 }
 ```
 
 `scopes` controls access to `chat`, `responses` and `messages`. Expired or revoked keys are
-rejected before inference. Per-minute limits are enforced by the server. The management
-listing includes `status`, `last_used_at`, `expires_at`, `revoked_at` and `revoke_reason`.
+rejected before inference. `requests_per_minute = 0` means unlimited and is the default.
+`backend_id` is optional: when omitted or `null`, the key can call all configured models
+and the request's `model` field selects the backend. When set, routing is fixed to that
+model connection.
+
+The management listing includes lifecycle and usage fields: `status`, `last_used_at`,
+`last_ip`, `total_requests`, `requests_today`, `failure_rate`, `expires_at`, `revoked_at`
+and `revoke_reason`.
 Revoke with an optional reason:
 
 ```json
@@ -112,6 +119,9 @@ Revoke with an optional reason:
 
 `PATCH /api/applications/{id}` updates `name`, `scopes`, `expires_at` and
 `requests_per_minute`. The model and policy binding is immutable after issuance.
+
+`POST /api/applications/{id}/rotate` atomically revokes the old key and returns a new
+plaintext secret once while preserving the original model, policy, scopes and limits.
 
 `GET /api/requests` supports `q`, `action`, `policy_id`, `category`, `mode`,
 `status`, `date_from`, `date_to` and `sort` (`newest`, `oldest`, `latency`).

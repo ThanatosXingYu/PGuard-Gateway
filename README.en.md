@@ -42,7 +42,8 @@ unavailable.
 | [Capabilities](#capabilities) | [API Example](#api-example) |
 | [How It Works](#how-it-works) | [Configuration](#configuration) |
 | [Backend Modes](#backend-modes) | [Security Boundaries](#security-boundaries) |
-| [Applicable Scenarios](#applicable-scenarios) | [Verification](#verification) |
+| [Applicable Scenarios](#applicable-scenarios) | [Benchmark](#benchmark) |
+| [Quick Start](#quick-start) | [Verification](#verification) |
 
 ## Background
 
@@ -92,7 +93,7 @@ and does not replace human review, application authorization or compliance contr
 | Policy actions | `pass`, `flag`, `review`, `terminate`, `replace`, `escalate` |
 | Auditing | Model, stage, category, score, action, revision and latency |
 | Model installation | Pinned revision, SHA256 verification, resume and CPU/GPU state |
-| Application access | Scopes, expiry, per-minute quota, last use and revoke reason |
+| Application access | Optional model binding, scopes, expiry, unlimited-by-default quota, usage and rotation |
 | Console | Persistent login, models, policies, evaluations, audit and playground |
 | Test samples | Benign controls, privacy boundaries and verified jailbreak classes |
 | Operations | Public health check, versioned database migrations and reproducible locks |
@@ -156,6 +157,16 @@ policy.
 - Security evaluation environments comparing No protection, Basic and Strict.
 - Local Qwen3Guard or PGuard-native model safety research.
 - Offline demonstrations, regression tests and policy validation.
+
+## Benchmark
+
+The project was evaluated on 200 JailbreakBench samples against the real DeepSeek
+reply, local Qwen3Guard scoring and Gateway policy path. The calibrated operating point
+reached **93.0% recall, 10.0% false-positive rate and 0.916 F1**. On the measured
+RTX 5060 Laptop, Guard input scoring had a 592.1 ms P50; a conservative engineering
+estimate is also provided for the RTX 4060 Laptop target environment.
+
+[Read the full benchmark report](docs/evaluation/2026-12-12-real-deepseek-qwen3guard.md)
 
 ## Quick Start
 
@@ -260,6 +271,10 @@ Ollama-compatible connection.
 - API keys are never written to source, logs or Git.
 - Once Qwen3Guard is ready, ordinary proxy connections can run in `external_guard` mode.
 - Production deployments must explicitly approve model endpoints in `allowed_model_urls`.
+
+New application keys allow all configured models and have no per-minute limit by
+default. A single model, protocol scopes, expiry and per-minute quota can be selected
+when a stricter boundary is required.
 
 ### Without Docker
 
