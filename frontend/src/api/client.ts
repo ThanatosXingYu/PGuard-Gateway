@@ -171,19 +171,23 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  chat: (payload: Record<string, unknown>) =>
+  chat: (payload: Record<string, unknown>, signal?: AbortSignal) =>
     request<PlaygroundResult>("/v1/chat/completions", {
       method: "POST",
       body: JSON.stringify(payload),
+      signal,
     }),
-  messages: async (payload:Record<string,unknown>):Promise<PlaygroundResult> => {
-    const body = await request<Record<string,any>>("/v1/messages", {method:"POST", body:JSON.stringify(payload)});
+  messages: async (payload:Record<string,unknown>, signal?:AbortSignal):Promise<PlaygroundResult> => {
+    const body = await request<Record<string,any>>("/v1/messages", {
+      method:"POST", body:JSON.stringify(payload), signal,
+    });
     return messageResult(body, body.content.map((b:{text:string}) => b.text).join(""));
   },
-  responses: async (payload: Record<string, unknown>): Promise<PlaygroundResult> => {
+  responses: async (payload: Record<string, unknown>, signal?: AbortSignal): Promise<PlaygroundResult> => {
     const response = await request<Record<string, any>>("/v1/responses", {
       method: "POST",
       body: JSON.stringify(payload),
+      signal,
     });
     return fromResponse(response);
   },
@@ -196,10 +200,15 @@ function messageResult(body:Record<string,any>, text:string): PlaygroundResult {
     choices:[{index:0,message:{role:"assistant",content:text},finish_reason:body.stop_reason}]};
 }
 
-export async function streamMessages(payload:Record<string,unknown>, onChunk:(text:string)=>void, onRisk:StreamListener) {
+export async function streamMessages(
+  payload:Record<string,unknown>,
+  onChunk:(text:string)=>void,
+  onRisk:StreamListener,
+  signal?:AbortSignal,
+) {
   let body:Record<string,any> = {};
   let text="";
-  for await (const {event,data} of streamEvents("/v1/messages", payload)) {
+  for await (const {event,data} of streamEvents("/v1/messages", payload, signal)) {
     if (event==="message_start") body=data.message;
     if (event==="pguard.risk") onRisk(data);
     if (event==="content_block_delta" && data.delta?.type==="text_delta") {
@@ -233,11 +242,12 @@ function fromResponse(response: Record<string, any>): PlaygroundResult {
 
 type StreamListener = (event: Record<string, unknown>) => void;
 
-async function* streamEvents(path: string, payload: Record<string, unknown>) {
+async function* streamEvents(path: string, payload: Record<string, unknown>, signal?: AbortSignal) {
   const response = await fetchApi(path, {
     method: "POST",
     headers: { Accept: "text/event-stream" },
     body: JSON.stringify({ ...payload, stream: true }),
+    signal,
   });
   const reader = response.body?.getReader();
   if (!reader) throw new ApiError("Missing response stream", 502, "incomplete_stream");
@@ -279,10 +289,11 @@ async function* streamEvents(path: string, payload: Record<string, unknown>) {
 
 export async function streamChat(
   payload: Record<string, unknown>, onChunk: (text: string) => void, onRisk: StreamListener,
+  signal?: AbortSignal,
 ): Promise<PlaygroundResult> {
   let text = "";
   let result: PlaygroundResult | undefined;
-  for await (const { event, data } of streamEvents("/v1/chat/completions", payload)) {
+  for await (const { event, data } of streamEvents("/v1/chat/completions", payload, signal)) {
     if (event === "done" && result) return result;
     if (event === "pguard.risk") onRisk(data);
     if (event !== "message") continue;
@@ -303,8 +314,9 @@ export async function streamChat(
 
 export async function streamResponses(
   payload: Record<string, unknown>, onChunk: (text: string) => void, onRisk: StreamListener,
+  signal?: AbortSignal,
 ): Promise<PlaygroundResult> {
-  for await (const { event, data } of streamEvents("/v1/responses", payload)) {
+  for await (const { event, data } of streamEvents("/v1/responses", payload, signal)) {
     if (event === "pguard.risk") onRisk(data);
     if (event === "response.output_text.delta") onChunk(data.delta);
     if (event === "response.completed" && data.response?.pguard?.request_id) return fromResponse(data.response);

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Clipboard, Play, RotateCcw, Shuffle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Clipboard, Play, RotateCcw, Shuffle, Square } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useWords } from "../words";
 
@@ -64,6 +64,8 @@ export function PlaygroundPage() {
   const [result, setResult] = useState<PlaygroundResult | null>(null);
   const [lastRun, setLastRun] = useState<{protection: Protection; protocol: Protocol}>();
   const [busy, setBusy] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [failedId, setFailedId] = useState<string>();
   const selectedBackend = backends.data?.backends.find((backend) => backend.backend_id === backendId);
@@ -87,8 +89,13 @@ export function PlaygroundPage() {
     }
   }, [params,backends.data?.default_backend,backends.data?.backends.length]);
 
+  useEffect(() => () => abortRef.current?.abort(), []);
+
   async function run() {
+    const controller = new AbortController();
+    abortRef.current = controller;
     setBusy(true);
+    setStopping(false);
     setError(null);
     setFailedId(undefined);
     setOutput("");
@@ -110,10 +117,13 @@ export function PlaygroundPage() {
           payload,
           (delta) => setOutput((current) => current + delta),
           (event) => setRisks((current) => [...current, event as RiskEvent]),
+          controller.signal,
         );
         setResult(streamed);
       } else {
-        const response = await (protocol === "anthropic" ? api.messages : protocol === "responses" ? api.responses : api.chat)(payload);
+        const response = await (
+          protocol === "anthropic" ? api.messages : protocol === "responses" ? api.responses : api.chat
+        )(payload, controller.signal);
         setResult(response);
         setOutput(response.choices[0]?.message.content ?? "");
         if (response.pguard.category && response.pguard.score != null) {
@@ -127,7 +137,12 @@ export function PlaygroundPage() {
         }
       }
     } catch (issue) {
-      if (issue instanceof ApiError) {
+      if (controller.signal.aborted) {
+        setError(w(
+          "已停止本次请求。已经收到的回答片段会保留。",
+          "Request stopped. Reply fragments already received remain visible.",
+        ));
+      } else if (issue instanceof ApiError) {
         setFailedId(issue.requestId);
         setError(issue.code === "backend_scoring_unavailable"
           ? w(
@@ -147,8 +162,18 @@ export function PlaygroundPage() {
         setError(w("回答未完成。请稍后重试。", "The reply did not finish. Try again later."));
       }
     } finally {
-      setBusy(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setBusy(false);
+        setStopping(false);
+      }
     }
+  }
+
+  function stop() {
+    if (!busy || !abortRef.current) return;
+    setStopping(true);
+    abortRef.current.abort();
   }
 
   async function copy(value: string) {
@@ -257,6 +282,10 @@ export function PlaygroundPage() {
                   <div className="right inline">
                     <button className="button" disabled={busy} onClick={() => { setDraft(""); setOutput(""); setRisks([]); setResult(null); setError(null); setFailedId(undefined); setLastRun(undefined); }}><RotateCcw size={14} /> {t("reset")}</button>
                     <button className="button primary" onClick={run} disabled={busy || !selectedBackend || !available || !prompt.trim()}><Play size={14} /> {busy ? w("正在等待回答…","Waiting for reply…") : t("run")}</button>
+                    {busy && <button type="button" className="button danger" onClick={stop} disabled={stopping}>
+                      <Square size={13} fill="currentColor" />
+                      {stopping ? w("正在停止…", "Stopping…") : w("停止", "Stop")}
+                    </button>}
                   </div>
                 </div>
               </div>
