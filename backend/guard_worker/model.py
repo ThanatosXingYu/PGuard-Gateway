@@ -62,7 +62,7 @@ class GuardModelRuntime:
                     self.model_dir,
                     local_files_only=True,
                     trust_remote_code=True,
-                    torch_dtype=torch_dtype,
+                    dtype=torch_dtype,
                     device_map="auto" if self.device.startswith("cuda") else None,
                 ).eval()
                 if self.device == "cpu":

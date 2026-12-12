@@ -42,8 +42,8 @@ def test_connection_lifecycle_survives_restart(monkeypatch, tmp_path):
         protected = client.post("/v1/chat/completions", json={
             "model": "my-model", "messages": [{"role":"user","content":"Hello"}],
         })
-        assert protected.status_code == 503
-        assert protected.json()["error"]["code"] == "guard_unavailable"
+        assert protected.status_code == 400
+        assert protected.json()["error"]["code"] == "backend_scoring_unavailable"
         reply = client.post("/v1/chat/completions", json={
             "model": "my-model", "messages": [{"role":"user","content":"Hello"}],
             "pguard": {"policy": "playground-unprotected"},

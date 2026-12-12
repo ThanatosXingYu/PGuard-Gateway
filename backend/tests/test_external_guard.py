@@ -21,6 +21,11 @@ from policy.compiler import compile_policy
 from policy.schema import PolicyDefaults, PolicyDocument, PolicyRule, Stage, StageDefaults
 
 
+@pytest.fixture(autouse=True)
+def enable_external_guard(monkeypatch):
+    monkeypatch.setenv("PGUARD_EXTERNAL_GUARD_ENABLED", "1")
+
+
 class FakeReplyBackend:
     backend_id = "cloud"
     mode = "proxy"

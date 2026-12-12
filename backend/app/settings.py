@@ -157,7 +157,10 @@ def load_settings(path: Path | None = None) -> GatewaySettings:
 
 
 def load_guard_settings(settings: GatewaySettings) -> GuardSettings:
-    return GuardSettings.model_validate(_read_yaml(settings.resolve(settings.external_guard_config)))
+    guard = GuardSettings.model_validate(_read_yaml(settings.resolve(settings.external_guard_config)))
+    if (override := os.getenv("PGUARD_EXTERNAL_GUARD_ENABLED")) is not None:
+        guard = guard.model_copy(update={"enabled": override.strip().lower() in {"1", "true", "yes", "on"}})
+    return guard
 
 
 def load_guard_adapter_config(settings: GatewaySettings) -> dict[str, Any] | None:

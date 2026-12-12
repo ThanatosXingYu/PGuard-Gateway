@@ -95,8 +95,32 @@ async def list_backends(request: Request) -> dict[str, Any]:
         config = runtime.backend_configs[backend_id]
         status = runtime.checks.get(backend_id)
         if status is None:
-            if adapter.mode in {"mock_native", "hf_local", "external_guard"}:
+            if adapter.mode in {"mock_native", "hf_local"}:
                 status = await adapter.health()
+            elif adapter.mode == "external_guard":
+                guard = await runtime.guard.status()
+                status = BackendHealth(
+                    backend_id=backend_id,
+                    label=config.get("label", backend_id),
+                    type=config["type"],
+                    status="unchecked",
+                    mode="external_guard",
+                    model=adapter.model,
+                    guard_model=guard["model"]["id"],
+                    guard_status=guard["state"],
+                    guard_device=guard.get("device"),
+                    guard_revision=guard["model"]["revision"],
+                    query_scoring=guard["state"] == "ready",
+                    capabilities={
+                        "chat_completions": True,
+                        "responses": config.get("upstream_protocol") == "responses",
+                        "sse": True,
+                        "risk_events": guard["state"] == "ready",
+                        "query_scoring": guard["state"] == "ready",
+                        "response_scoring": guard["state"] == "ready",
+                        "external_guard": True,
+                    },
+                )
             else:
                 status = BackendHealth(backend_id=backend_id, label=config.get("label", backend_id),
                     type=config["type"], mode=adapter.mode, status="unchecked", model=adapter.model)
