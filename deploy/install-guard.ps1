@@ -1,7 +1,8 @@
 param(
     [string]$Proxy = "",
     [string]$PipIndexUrl = "",
-    [string]$OfflineDir = ""
+    [string]$OfflineDir = "",
+    [string]$TorchIndexUrl = "https://download.pytorch.org/whl/cu128"
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,6 +25,19 @@ if ($Proxy) {
 if ($LASTEXITCODE -ne 0) { throw "Could not create the guard Python environment" }
 & $python -m pip install --upgrade pip
 if ($LASTEXITCODE -ne 0) { throw "Could not upgrade pip" }
+
+$hasNvidia = $null -ne (Get-Command nvidia-smi -ErrorAction SilentlyContinue)
+if ($hasNvidia -and $TorchIndexUrl) {
+    $torchCuda = (& $python -c "import torch; print(torch.version.cuda or 'cpu')" 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $torchCuda -eq "cpu") {
+        $torchArgs = @("-m", "pip", "install", "torch>=2.8", "--index-url", $TorchIndexUrl)
+        if ($torchCuda -eq "cpu") {
+            $torchArgs += @("--force-reinstall", "--no-deps")
+        }
+        & $python @torchArgs
+        if ($LASTEXITCODE -ne 0) { throw "Could not install the CUDA PyTorch build" }
+    }
+}
 
 $installArgs = @("-m", "pip", "install", "-e", "$root[guard]")
 if ($PipIndexUrl) {

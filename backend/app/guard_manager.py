@@ -25,7 +25,8 @@ class GuardManager:
         self.model = self.manifest["model"]
         model_dir = os.getenv("PGUARD_GUARD_MODEL_DIR", "").strip() or self.model["destination"]
         self.model_dir = settings.resolve(Path(model_dir))
-        self.progress_path = settings.resolve(Path(".runtime/guard-install-progress.json"))
+        runtime_dir = settings.resolve(settings.data.runtime_dir)
+        self.progress_path = runtime_dir / "guard-install-progress.json"
         self.install_marker = self.model_dir / ".pguard-installed.json"
         self.log_dir = settings.resolve(Path("temp/logs"))
         self._install_process: subprocess.Popen | None = None
@@ -64,7 +65,10 @@ class GuardManager:
         installed = self._installed()
         progress = self._progress()
         worker_status = str(worker.get("status", "unavailable"))
-        if worker_status == "ready":
+        installing = self._install_process is not None and self._install_process.poll() is None
+        if installing:
+            state = "downloading"
+        elif worker_status == "ready":
             state = "ready"
         elif worker_status == "loading":
             state = "loading"
@@ -92,7 +96,7 @@ class GuardManager:
             "device": worker.get("device") or self.guard.runtime.device,
             "downloaded_bytes": int(progress.get("downloaded_bytes", 0)),
             "total_bytes": int(progress.get("total_bytes", 0)),
-            "error": progress.get("error") or worker.get("error"),
+            "error": progress.get("error") or (worker.get("error") if worker_status == "failed" else None),
         }
 
     @staticmethod

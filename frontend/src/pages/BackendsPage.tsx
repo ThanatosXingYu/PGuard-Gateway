@@ -119,11 +119,15 @@ function GuardPanel() {
   });
   const install = useMutation({
     mutationFn: api.installGuard,
-    onSuccess: () => client.invalidateQueries({ queryKey: ["guard"] }),
+    onSuccess: () => {
+      window.setTimeout(() => void client.invalidateQueries({ queryKey: ["guard"] }), 2500);
+    },
   });
   const start = useMutation({
     mutationFn: api.startGuardWorker,
-    onSuccess: () => client.invalidateQueries({ queryKey: ["guard"] }),
+    onSuccess: () => {
+      window.setTimeout(() => void client.invalidateQueries({ queryKey: ["guard"] }), 2500);
+    },
   });
   const test = useMutation({ mutationFn: api.testGuard });
   const data = status.data;

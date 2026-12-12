@@ -9,7 +9,14 @@ from adapters.base import GuardBackend
 from adapters.factory import create_backend
 from audit.repository import AuditRepository
 from policy.registry import PolicyRegistry
-from .settings import GatewaySettings, load_backends, load_guard_adapter_config, load_settings
+from .guard_manager import GuardManager
+from .settings import (
+    GatewaySettings,
+    load_backends,
+    load_guard_adapter_config,
+    load_guard_settings,
+    load_settings,
+)
 from .connections import Connections, Preferences
 from .applications import ApplicationKeys
 from .egress import ModelEgress
@@ -21,6 +28,11 @@ class GatewayRuntime:
         self.production = self.settings.deployment == "production"
         self.egress = ModelEgress(self.production, self.settings.allowed_model_urls)
         self.external_guard_config = load_guard_adapter_config(self.settings)
+        self.guard = GuardManager(
+            self.settings,
+            load_guard_settings(self.settings),
+            self.external_guard_config,
+        )
         self.applications = ApplicationKeys(self.settings.resolve(self.settings.data.runtime_dir) / "applications.json")
         self.inference_slots = BoundedSemaphore(self.settings.limits.inference_concurrency)
         self.relay_starts = deque()

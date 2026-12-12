@@ -1,11 +1,22 @@
 from pathlib import Path
+import importlib.util
 
+import pytest
 import yaml
 
 from guard_worker.config import load_worker_config
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def load_installer():
+    path = ROOT / "scripts/install_guard_model.py"
+    spec = importlib.util.spec_from_file_location("install_guard_model", path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+    return module
 
 
 def test_guard_manifest_is_pinned_and_complete() -> None:
@@ -25,3 +36,12 @@ def test_guard_config_loads_model_directory() -> None:
 
     assert config.runtime.max_sessions >= 1
     assert model_dir.name == "qwen3guard-stream-0.6b"
+
+
+def test_installer_rejects_manifest_path_traversal() -> None:
+    installer = load_installer()
+    manifest = yaml.safe_load((ROOT / "configs/qwen3guard-model.yaml").read_text(encoding="utf-8"))
+    manifest["files"][0]["path"] = "../outside.bin"
+
+    with pytest.raises(ValueError, match="unsafe"):
+        installer.validate_manifest(manifest)

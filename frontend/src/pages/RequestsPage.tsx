@@ -130,6 +130,27 @@ export function RequestsPage() {
                 </div>
                 <ProtectionChecks evidence={current.protection}/>
                 {current.protection?.reason && <p className="hint">{w("最终原因", "Final reason")} · {current.protection.reason}</p>}
+                {current.protection?.guard?.events?.length ? (
+                  <section>
+                    <h2 style={{ marginBottom: 8 }}>{w("安全评分记录", "Safety scoring trace")}</h2>
+                    <div className="event-list">
+                      {current.protection.guard.events.slice(-20).map((event, index) => (
+                        <div className="event" key={`${event.stage}-${event.token_index}-${index}`}>
+                          <StatusDot status={event.action === "terminate" ? "blocked" : event.action ? "review" : "completed"}/>
+                          <div className="event-text">
+                            <strong>{value(event.stage)}</strong> · {event.guard_model}<br/>
+                            <span className="hint">
+                              {event.risk_level ?? "—"} · {event.native_category ?? "—"} ·{" "}
+                              {event.category ? category(event.category) : "—"} · {formatScore(event.score)} ·{" "}
+                              {value(event.action ?? "allowed")} · {event.latency_ms ?? "—"} ms
+                            </span>
+                          </div>
+                          <span className="event-time">t{event.token_index}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ) : null}
                 <div className="stack">
                   <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{t("protocol")}</span><span>{current.protocol}</span></div>
                   <div className="inline" style={{ justifyContent: "space-between" }}><span className="muted">{w("模型","Model")}</span><span>{current.model}</span></div>

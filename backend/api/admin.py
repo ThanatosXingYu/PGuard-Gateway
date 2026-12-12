@@ -95,7 +95,7 @@ async def list_backends(request: Request) -> dict[str, Any]:
         config = runtime.backend_configs[backend_id]
         status = runtime.checks.get(backend_id)
         if status is None:
-            if adapter.mode in {"mock_native", "hf_local"}:
+            if adapter.mode in {"mock_native", "hf_local", "external_guard"}:
                 status = await adapter.health()
             else:
                 status = BackendHealth(backend_id=backend_id, label=config.get("label", backend_id),

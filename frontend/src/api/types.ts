@@ -9,6 +9,22 @@ export type ProtectionEvidence = {
   observed_chunks: number;
   discarded_chunks: number;
   reason?: string | null;
+  guard?: {
+    model?: string | null;
+    revision?: string | null;
+    events: Array<{
+      stage: string;
+      token_index: number;
+      guard_model: string;
+      risk_level?: string | null;
+      native_category?: string | null;
+      native_confidence?: number | null;
+      category?: string | null;
+      score?: number | null;
+      action?: string | null;
+      latency_ms?: number | null;
+    }>;
+  } | null;
 };
 
 export type BackendHealth = {

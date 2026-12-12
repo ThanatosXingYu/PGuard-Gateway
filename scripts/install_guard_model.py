@@ -58,7 +58,15 @@ def verify_file(path: Path, row: dict) -> bool:
     return path.is_file() and path.stat().st_size == int(row["size"]) and sha256_file(path) == row["sha256"]
 
 
-def download_file(url: str, path: Path, row: dict, retries: int) -> None:
+def download_file(
+    url: str,
+    path: Path,
+    row: dict,
+    retries: int,
+    progress_path: Path,
+    total_bytes: int,
+    completed_bytes: int,
+) -> None:
     size = int(row["size"])
     for attempt in range(1, retries + 1):
         offset = path.stat().st_size if path.exists() else 0
@@ -74,6 +82,7 @@ def download_file(url: str, path: Path, row: dict, retries: int) -> None:
                 if offset and response.status != 206:
                     offset = 0
                 mode = "ab" if offset else "wb"
+                reported = offset
                 with path.open(mode) as handle:
                     while True:
                         chunk = response.read(1024 * 1024)
@@ -83,6 +92,14 @@ def download_file(url: str, path: Path, row: dict, retries: int) -> None:
                         handle.flush()
                         if path.stat().st_size > size:
                             raise ValueError("downloaded file exceeded manifest size")
+                        if path.stat().st_size - reported >= 16 * 1024 * 1024:
+                            reported = path.stat().st_size
+                            write_progress(progress_path, {
+                                "status": "downloading",
+                                "downloaded_bytes": completed_bytes + reported,
+                                "total_bytes": total_bytes,
+                                "error": None,
+                            })
             if verify_file(path, row):
                 return
             path.unlink(missing_ok=True)
@@ -115,10 +132,12 @@ def main() -> int:
         "status": "downloading", "downloaded_bytes": 0, "total_bytes": total, "error": None,
     })
     try:
+        completed = 0
         for row in files:
             target = destination / row["path"]
             target.parent.mkdir(parents=True, exist_ok=True)
             if verify_file(target, row):
+                completed += int(row["size"])
                 continue
             if args.offline_dir:
                 source = args.offline_dir / row["path"]
@@ -131,19 +150,19 @@ def main() -> int:
                 last_error: Exception | None = None
                 for url in file_urls(manifest["sources"], model["revision"], row["path"]):
                     try:
-                        download_file(url, target, row, args.retries)
+                        download_file(
+                            url, target, row, args.retries,
+                            args.progress, total, completed,
+                        )
                         last_error = None
                         break
                     except Exception as exc:
                         last_error = exc
                 if last_error is not None:
                     raise last_error
-            downloaded = sum(
-                (destination / item["path"]).stat().st_size
-                for item in files if (destination / item["path"]).is_file()
-            )
+            completed += int(row["size"])
             write_progress(args.progress, {
-                "status": "downloading", "downloaded_bytes": downloaded, "total_bytes": total, "error": None,
+                "status": "downloading", "downloaded_bytes": completed, "total_bytes": total, "error": None,
             })
         write_progress(args.progress, {
             "status": "installed", "downloaded_bytes": total, "total_bytes": total, "error": None,
