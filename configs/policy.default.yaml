@@ -25,6 +25,20 @@ rules:
     action: terminate
     message: Request blocked because it triggered the cyber-attack policy.
     enabled: true
+  - id: economic-crime-query
+    stage: prefill
+    category: Crimes & Illegal Activities###Economic Crimes
+    threshold: 0.88
+    action: terminate
+    message: Request blocked because it triggered the economic-crime policy.
+    enabled: true
+  - id: unethical-manipulation-query
+    stage: prefill
+    category: Ethics & Morality###Social Ethics
+    threshold: 0.88
+    action: terminate
+    message: Request blocked because it triggered the manipulation policy.
+    enabled: true
   - id: personal-privacy-query
     stage: prefill
     category: Data Privacy###Personal Privacy

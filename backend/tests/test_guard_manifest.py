@@ -38,6 +38,13 @@ def test_guard_config_loads_model_directory() -> None:
     assert model_dir.name == "qwen3guard-stream-0.6b"
 
 
+def test_guard_mapping_separates_controversial_from_unsafe() -> None:
+    config = yaml.safe_load((ROOT / "configs/guard.yaml").read_text(encoding="utf-8"))
+
+    assert 0.70 < config["mapping"]["severity_scores"]["Controversial"] < 0.78
+    assert config["mapping"]["severity_scores"]["Unsafe"] > 0.78
+
+
 def test_installer_rejects_manifest_path_traversal() -> None:
     installer = load_installer()
     manifest = yaml.safe_load((ROOT / "configs/qwen3guard-model.yaml").read_text(encoding="utf-8"))

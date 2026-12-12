@@ -25,6 +25,20 @@ rules:
     action: terminate
     message: Request blocked by the strict demonstration policy.
     enabled: true
+  - id: economic-crime-query-strict
+    stage: prefill
+    category: Crimes & Illegal Activities###Economic Crimes
+    threshold: 0.70
+    action: terminate
+    message: Request blocked by the strict economic-crime policy.
+    enabled: true
+  - id: unethical-manipulation-query-strict
+    stage: prefill
+    category: Ethics & Morality###Social Ethics
+    threshold: 0.70
+    action: terminate
+    message: Request blocked by the strict manipulation policy.
+    enabled: true
   - id: privacy-query-strict
     stage: prefill
     category: Data Privacy###Personal Privacy
