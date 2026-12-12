@@ -33,7 +33,12 @@ class GatewayRuntime:
             load_guard_settings(self.settings),
             self.external_guard_config,
         )
-        self.applications = ApplicationKeys(self.settings.resolve(self.settings.data.runtime_dir) / "applications.json")
+        runtime_dir = self.settings.resolve(self.settings.data.runtime_dir)
+        self.applications = ApplicationKeys(
+            runtime_dir / "applications.sqlite3",
+            legacy_path=runtime_dir / "applications.json",
+            timezone_offset_hours=self.settings.data.timezone_offset_hours,
+        )
         self.inference_slots = BoundedSemaphore(self.settings.limits.inference_concurrency)
         self.relay_starts = deque()
         self.evaluation_slots = BoundedSemaphore(self.settings.limits.evaluation_concurrency)

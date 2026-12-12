@@ -9,7 +9,7 @@ from app.egress import ModelEgress
 from app.errors import GatewayError
 from adapters.openai_compatible import OpenAICompatibleBackend
 from app.main import create_app
-from app.models import BackendHealth, GatewayEvent
+from app.models import BackendHealth, GatewayEvent, ModelInfo
 from app.taxonomy import RISK_CATEGORIES
 from evaluation.metrics import summarize_threshold
 
@@ -24,6 +24,9 @@ class ScoringBackend:
     async def health(self):
         return BackendHealth(backend_id=self.backend_id, label=self.model, type="local_hf_pguard",
                              mode=self.mode, status="ok")
+
+    async def model_info(self):
+        return ModelInfo(id=self.model)
 
     async def generate(self, request, policy):
         try:
@@ -82,7 +85,9 @@ async def issue(client, name="test app", policy="default", **extra):
 async def test_binding_precedes_client_routing_and_can_be_revoked(setup):
     client, runtime, _, _ = setup
     key_id, headers = await issue(client)
-    assert headers["Authorization"].split()[1] not in runtime.applications.path.read_text()
+    assert headers["Authorization"].split()[1] not in runtime.applications.path.read_text(
+        encoding="utf-8", errors="ignore",
+    )
     assert "key" not in (await client.get("/api/applications")).json()["applications"][0]
     for payload in [
         {"model": "other", "input": "Hello"},
@@ -146,6 +151,11 @@ async def test_application_key_scope_expiry_rate_limit_and_revoke_reason(setup):
     listing = (await client.get("/api/applications")).json()["applications"]
     row = next(item for item in listing if item["name"] == "responses only")
     assert row["last_used_at"]
+    assert row["last_ip"]
+    assert row["total_requests"] == 2
+    assert row["total_rejections"] == 1
+    assert row["requests_today"] == 2
+    assert row["failure_rate"] == 0.3333
     assert row["scopes"] == ["responses"]
     assert row["requests_per_minute"] == 2
 
@@ -166,6 +176,57 @@ async def test_application_key_scope_expiry_rate_limit_and_revoke_reason(setup):
     )
     assert rejected.status_code == 401
     assert rejected.json()["error"]["code"] == "application_key_revoked"
+
+
+async def test_unrestricted_model_key_routes_requested_model(setup):
+    client, _, _, _ = setup
+    response = await client.post("/api/applications", json={
+        "name": "all models",
+        "policy_id": "default",
+    })
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["backend_id"] is None
+    assert body["model_id"] is None
+    assert body["requests_per_minute"] == 0
+    headers = {"Authorization": "Bearer " + body["key"]}
+
+    reply = await client.post(
+        "/v1/responses",
+        json={"model": "scoring-model", "input": "Hello"},
+        headers=headers,
+    )
+    assert reply.status_code == 200, reply.text
+    models = await client.get("/v1/models", headers=headers)
+    assert models.status_code == 200
+    assert any(item["id"] == "scoring-model" for item in models.json()["data"])
+
+
+async def test_application_key_rotation_issues_new_secret(setup):
+    client, _, _, _ = setup
+    key_id, old_headers = await issue(client, "rotating", requests_per_minute=0)
+
+    rotated = await client.post(
+        f"/api/applications/{key_id}/rotate",
+        json={"reason": "Routine credential rotation"},
+    )
+
+    assert rotated.status_code == 201, rotated.text
+    replacement = rotated.json()
+    assert replacement["key"].startswith("pgk_")
+    assert replacement["rotated_from"] == key_id
+    assert replacement["requests_per_minute"] == 0
+    new_headers = {"Authorization": "Bearer " + replacement["key"]}
+    assert (await client.post(
+        "/v1/responses",
+        json={"model": "scoring-model", "input": "Hello"},
+        headers=old_headers,
+    )).status_code == 401
+    assert (await client.post(
+        "/v1/responses",
+        json={"model": "scoring-model", "input": "Hello"},
+        headers=new_headers,
+    )).status_code == 200
 
 
 async def test_application_key_lifecycle_details_can_be_edited(setup):

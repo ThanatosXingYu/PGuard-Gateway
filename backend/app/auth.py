@@ -265,7 +265,8 @@ def api_client_or_session(
     if session is not None:
         return InferencePrincipal()
     runtime = request.app.state.runtime
-    application = runtime.applications.verify(token) if token else None
+    client_ip = request.client.host if request.client else None
+    application = runtime.applications.verify(token, client_ip=client_ip) if token else None
     if application:
         return InferencePrincipal(*application)
     api_key = os.getenv("PGUARD_API_KEY", "")

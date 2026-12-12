@@ -15,6 +15,7 @@ from app.applications import (
     ApplicationBinding,
     IssuedBinding,
     RevokeApplication,
+    RotateApplication,
     UpdateApplication,
 )
 from app.backend_probe import probe_backend
@@ -95,12 +96,20 @@ async def recover_model(backend_id: str, request: Request):
 async def issue_application(binding: ApplicationBinding, request: Request):
     runtime = _runtime(request)
     try:
-        backend, policy = runtime.backend(binding.backend_id), runtime.policy(binding.policy_id)
+        backend = runtime.backend(binding.backend_id) if binding.backend_id else None
+        policy = runtime.policy(binding.policy_id)
     except KeyError as exc:
         raise GatewayError("Unknown model connection or policy", 404, "binding_not_found") from exc
-    if not policy.enabled or not policy.rules or (runtime.production and backend.mode == "mock_native"):
+    if (
+        not policy.enabled
+        or not policy.rules
+        or (backend is not None and runtime.production and backend.mode == "mock_native")
+    ):
         raise GatewayError("The application needs an enabled policy and scoring backend", 400, "invalid_binding")
-    return runtime.applications.issue(IssuedBinding(**binding.model_dump(), model_id=backend.model))
+    return runtime.applications.issue(IssuedBinding(
+        **binding.model_dump(),
+        model_id=backend.model if backend is not None else None,
+    ))
 
 
 @router.delete("/applications/{key_id}", status_code=204)
@@ -118,6 +127,18 @@ async def revoke_application(
 @router.patch("/applications/{key_id}")
 async def update_application(key_id: str, payload: UpdateApplication, request: Request):
     return _runtime(request).applications.update(key_id, payload)
+
+
+@router.post("/applications/{key_id}/rotate", status_code=201)
+async def rotate_application(
+    key_id: str,
+    request: Request,
+    payload: RotateApplication | None = None,
+):
+    return _runtime(request).applications.rotate(
+        key_id,
+        payload.reason if payload else "Scheduled rotation",
+    )
 
 
 @router.get("/playground/sample")

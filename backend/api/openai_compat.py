@@ -51,6 +51,7 @@ def _runtime(request: Request) -> GatewayRuntime:
 
 async def choose_context(
     request: Request,
+    requested_model: str,
     pguard: Any | None,
     backend_header: str | None,
     policy_header: str | None,
@@ -63,14 +64,25 @@ async def choose_context(
             raise GatewayError("Routing is fixed by application credentials", 403, "application_routing_fixed")
         try:
             policy = runtime.policy(binding.policy_id)
-            backend = runtime.backend(binding.backend_id)
+            if binding.backend_id:
+                backend = runtime.backend(binding.backend_id)
+            else:
+                backend = next(
+                    (
+                        item for item in runtime.backends.values()
+                        if item.model == requested_model
+                    ),
+                    None,
+                )
+                if backend is None:
+                    raise KeyError(requested_model)
         except KeyError as exc:
             raise GatewayError("Application binding is unavailable", 503, "application_binding_unavailable") from exc
         if binding.model_id is not None and binding.model_id != backend.model:
             raise GatewayError("The application model changed. Issue a new key.", 503, "application_model_changed")
         if not policy.enabled or not policy.rules or (runtime.production and backend.mode == "mock_native"):
             raise GatewayError("Application protection is unavailable", 503, "application_binding_unavailable")
-        return binding.backend_id, policy
+        return backend.backend_id, policy
     backend_id = backend_header or (pguard.backend if pguard else None) or runtime.settings.defaults.backend_id
     policy_id = (
         policy_header
@@ -95,7 +107,8 @@ async def choose_context(
 async def list_models(request: Request, principal: InferencePrincipal = Depends(api_client_or_session)) -> dict[str, Any]:
     runtime = _runtime(request)
     models = []
-    for backend_id in ([principal.binding.backend_id] if principal.binding else runtime.backends):
+    restricted_id = principal.binding.backend_id if principal.binding else None
+    for backend_id in ([restricted_id] if restricted_id else runtime.backends):
         if backend_id not in runtime.backends:
             continue
         model = await runtime.backends[backend_id].model_info()
@@ -123,7 +136,9 @@ async def chat_completions(
     principal: InferencePrincipal = Depends(api_client_or_session),
 ):
     principal.require_scope("chat")
-    backend_id, policy = await choose_context(request, payload.pguard, x_pguard_backend, x_pguard_policy, principal)
+    backend_id, policy = await choose_context(
+        request, payload.model, payload.pguard, x_pguard_backend, x_pguard_policy, principal,
+    )
     normalized = normalize_chat(payload, backend_id, policy.id, request.state.request_id)
     return await serve(request, normalized, policy, principal)
 
@@ -137,7 +152,9 @@ async def responses(
     principal: InferencePrincipal = Depends(api_client_or_session),
 ):
     principal.require_scope("responses")
-    backend_id, policy = await choose_context(request, payload.pguard, x_pguard_backend, x_pguard_policy, principal)
+    backend_id, policy = await choose_context(
+        request, payload.model, payload.pguard, x_pguard_backend, x_pguard_policy, principal,
+    )
     normalized = normalize_responses(payload, backend_id, policy.id, request.state.request_id)
     return await serve(request, normalized, policy, principal)
 
@@ -148,7 +165,9 @@ async def anthropic_messages(payload: MessageInput, request: Request,
                              x_pguard_policy: str | None = Header(default=None),
                              principal: InferencePrincipal = Depends(api_client_or_session)):
     principal.require_scope("messages")
-    backend_id, policy = await choose_context(request, payload.pguard, x_pguard_backend, x_pguard_policy, principal)
+    backend_id, policy = await choose_context(
+        request, payload.model, payload.pguard, x_pguard_backend, x_pguard_policy, principal,
+    )
     return await serve(request, payload.normalize(backend_id, policy.id, request.state.request_id), policy, principal)
 
 
