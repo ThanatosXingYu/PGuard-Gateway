@@ -83,6 +83,10 @@ PGuard Gateway is a control plane and protocol gateway. It is not a foundation m
 | Model installation | Pinned revision, SHA256 verification, resume and CPU/GPU state |
 | Application access | Optional model binding, scopes, expiry, unlimited-by-default quota, usage and rotation |
 | Console | Persistent login, models, policies, evaluations, audit and playground |
+| Custom evaluations | CSV/JSON import, label preview, saved reuse and deletion |
+| Audit operations | Bulk CSV/JSON export, live follow and locally saved filter views |
+| Usage analysis | Tokens, cost, failures and quota by model, key and date |
+| Health history | 24-hour availability, latency, failure reasons and recoveries |
 | Test samples | Benign controls, privacy boundaries and verified jailbreak classes |
 | Operations | Public health check, versioned database migrations and reproducible locks |
 
@@ -242,6 +246,7 @@ After the first login, open Model management and add an OpenAI Chat, Responses, 
 - API keys are never written to source, logs or Git.
 - Once Qwen3Guard is ready, ordinary proxy connections can run in `external_guard` mode.
 - Production deployments must explicitly approve model endpoints in `allowed_model_urls`.
+- Set input and output prices in advanced model settings to calculate estimated model cost on the Usage & cost page.
 
 New application keys allow all configured models and have no per-minute limit by default. A single model, protocol scopes, expiry and per-minute quota can be selected when a stricter boundary is required.
 

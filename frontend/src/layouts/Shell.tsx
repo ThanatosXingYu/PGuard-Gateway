@@ -1,4 +1,6 @@
 import {
+  Activity,
+  BarChart3,
   Beaker,
   BookOpen,
   Cpu,
@@ -35,6 +37,8 @@ export function Shell() {
       label: w("运行与审计", "Runtime & audit"),
       items: [
         { to: "/", label: t("overview"), icon: Gauge },
+        { to: "/usage", label: w("用量与成本", "Usage & cost"), icon: BarChart3 },
+        { to: "/model-health", label: w("模型健康", "Model health"), icon: Activity },
         { to: "/requests", label: t("requests"), icon: History },
       ],
     },

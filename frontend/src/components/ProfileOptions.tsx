@@ -80,6 +80,8 @@ export function ProfileOptions({
         {number("connect_delay_ms", w("连接重试间隔（毫秒）", "Connect delay (ms)"), 60000, null)}
         {number("empty_delay_ms", w("空回复重试间隔（毫秒）", "Empty reply delay (ms)"), 60000, null)}
         {number("stream_delay_ms", w("断流重试间隔（毫秒）", "Stream retry delay (ms)"), 60000, null)}
+        {number("input_cost_per_million", w("输入价格 / 百万 Token", "Input price / 1M tokens"), 1000000, null)}
+        {number("output_cost_per_million", w("输出价格 / 百万 Token", "Output price / 1M tokens"), 1000000, null)}
       </div>
       <label>
         {w("代理地址", "Proxy URL")}

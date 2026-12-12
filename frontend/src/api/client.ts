@@ -1,5 +1,6 @@
 import type {
   BackendHealth,
+  BackendHealthHistory,
   DatasetInfo,
   EvaluationTask,
   GuardStatus,
@@ -8,6 +9,7 @@ import type {
   PolicyDocument,
   PolicySummary,
   RequestRecord,
+  UsageReport,
 } from "./types";
 import { getSessionToken } from "../auth";
 
@@ -21,6 +23,7 @@ export type ModelOptions = {
   proxy?:string|null; session_header?:string; user_agent?:string; connect_retries?:number|null;
   empty_retries?:number|null; stream_retries?:number|null; retry_ms?:number|null;
   connect_delay_ms?:number|null; empty_delay_ms?:number|null; stream_delay_ms?:number|null;
+  input_cost_per_million?:number|null; output_cost_per_million?:number|null;
 };
 export type ModelForm = {
   label: string; model: string; base_url: string; api_key?: string; make_default: boolean;
@@ -160,6 +163,8 @@ export const api = {
   removeModel: (id: string) => request<void>("/api/backends/" + id, {method:"DELETE"}),
   health: () => request<{ gateway: string; backend: BackendHealth }>("/api/health"),
   backends: () => request<{ backends: BackendHealth[]; default_backend: string }>("/api/backends"),
+  healthHistory: (hours = 24) =>
+    request<{hours: number; items: BackendHealthHistory[]}>(`/api/backends/health-history?hours=${hours}`),
   guard: () => request<GuardStatus>("/api/guard"),
   installGuard: () => request<{started:boolean;pid:number}>("/api/guard/install", {
     method:"POST", body:JSON.stringify({}),
@@ -208,10 +213,26 @@ export const api = {
     method: "POST",
     body: JSON.stringify({request_ids: ids}),
   }),
+  exportRequests: async (format: "csv" | "json", params = "", ids: string[] = []) => {
+    const query = new URLSearchParams(params.startsWith("?") ? params.slice(1) : params);
+    query.set("format", format);
+    if (ids.length) query.set("ids", ids.join(","));
+    return (await fetchApi(`/api/requests/export?${query.toString()}`)).blob();
+  },
   taxonomy: () =>
     request<{ dimensions: Array<{ name: string; categories: string[] }> }>("/api/taxonomy"),
   datasets: () =>
     request<{ scope: string; scope_note: string; datasets: DatasetInfo[] }>("/api/evaluations/datasets"),
+  createDataset: (payload: {
+    name: string;
+    description: string;
+    samples: Array<{id?: string; text: string; expected_unsafe: boolean; metadata?: Record<string, string>}>;
+  }) => request<DatasetInfo>("/api/evaluations/datasets", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  }),
+  deleteDataset: (id: string) =>
+    request<void>(`/api/evaluations/datasets/${encodeURIComponent(id)}`, {method: "DELETE"}),
   evaluations: (params = "") => request<{ items: EvaluationTask[]; total: number; limit: number; offset: number }>(`/api/evaluations${params}`),
   evaluation: (id: string) => request<EvaluationTask>(`/api/evaluations/${id}`),
   startEvaluation: (payload: Record<string, unknown>) =>
@@ -219,6 +240,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  usage: (days: number) => request<UsageReport>(`/api/metrics/usage?days=${days}`),
   chat: (payload: Record<string, unknown>, signal?: AbortSignal) =>
     request<PlaygroundResult>("/v1/chat/completions", {
       method: "POST",

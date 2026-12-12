@@ -1071,3 +1071,247 @@
   .evaluation-desktop-table { display: none; }
   .evaluation-mobile-list { display: grid; gap: 8px; }
 }
+
+.page-context {
+  padding: 10px 12px;
+  border: 1px solid #dce5e1;
+  border-radius: 6px;
+  background: #f4f8f6;
+  color: #50615a;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.dataset-source-badge {
+  padding: 1px 6px;
+  border: 1px solid #c9d9d3;
+  border-radius: 999px;
+  color: #486058;
+  font-size: 9px;
+  font-weight: 700;
+}
+.dataset-import-dialog { width: min(980px, calc(100vw - 24px)); }
+.dataset-import-body {
+  display: grid;
+  gap: 16px;
+  padding: 18px 20px;
+}
+.dataset-dropzone {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 76px;
+  padding: 14px 16px;
+  border: 1px dashed #a9bdb5;
+  border-radius: 7px;
+  background: #f8faf9;
+  color: #2f4a41;
+  text-align: left;
+}
+.dataset-dropzone:hover { border-color: #0d705d; background: #f2f8f5; }
+.dataset-dropzone > span { display: grid; gap: 3px; }
+.dataset-dropzone strong { font-size: 13px; }
+.dataset-dropzone small { color: var(--muted); font-size: 11px; }
+.dataset-import-summary {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.dataset-import-summary strong { color: var(--ink); font-size: 15px; }
+.dataset-preview { display: grid; gap: 8px; }
+.dataset-preview-head { display: flex; justify-content: space-between; gap: 10px; }
+.dataset-preview-head strong { font-size: 13px; }
+.dataset-preview-head span { color: var(--muted); font-size: 11px; }
+.dataset-preview .table-wrap { max-height: 330px; overflow: auto; border: 1px solid var(--line); border-radius: 7px; }
+.dataset-preview-text { min-width: 320px; max-width: 620px; white-space: normal; line-height: 1.45; }
+.dataset-labels { padding: 2px; }
+.dataset-labels button { display: inline-flex; gap: 4px; align-items: center; padding: 5px 8px; font-size: 10px; }
+.dataset-labels button.danger.active { background: #fbecea; color: #8e4037; }
+.audit-view-bar {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(210px, 1.3fr) auto auto;
+  align-items: center;
+  gap: 9px;
+  padding-bottom: 13px;
+  margin-bottom: 13px;
+  border-bottom: 1px solid var(--line);
+}
+.audit-view-picker,
+.audit-view-save,
+.audit-export-actions { display: flex; gap: 7px; align-items: center; min-width: 0; }
+.audit-view-picker svg { color: #0d705d; }
+.audit-view-picker select { min-width: 0; width: 100%; }
+.audit-view-save input { min-width: 0; width: 100%; }
+.audit-view-save .button { white-space: nowrap; }
+.audit-follow.active { border-color: #75b9a4; background: #e7f5f0; color: #0b6553; }
+.audit-follow.active svg { animation: audit-live-pulse 1.8s ease-in-out infinite; }
+@keyframes audit-live-pulse { 50% { opacity: .35; } }
+.usage-metrics .metric-label { display: flex; align-items: center; gap: 6px; }
+.usage-chart {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(32px, 1fr);
+  align-items: end;
+  gap: 8px;
+  min-height: 240px;
+  padding: 18px 4px 0;
+  overflow-x: auto;
+}
+.usage-bar-column {
+  display: grid;
+  grid-template-rows: 20px 170px 22px;
+  justify-items: center;
+  min-width: 32px;
+}
+.usage-bar-value { color: var(--muted); font: 9px/1.2 "Cascadia Code", monospace; }
+.usage-bar-track {
+  position: relative;
+  width: min(24px, 70%);
+  height: 100%;
+  border-radius: 3px 3px 0 0;
+  background: #eef3f1;
+}
+.usage-bar-track > span {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 3px 3px 0 0;
+  background: #2a7d68;
+}
+.usage-bar-column small { align-self: end; color: var(--muted); font: 9px/1 "Cascadia Code", monospace; }
+.usage-table td { vertical-align: top; }
+.usage-table td > small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+.usage-mobile-list { display: none; }
+.health-list { display: grid; gap: 12px; }
+.health-model {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+}
+.health-model-head,
+.health-model-head > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.health-model-head { justify-content: space-between; }
+.health-model-head h2 { overflow-wrap: anywhere; font-size: 15px; }
+.health-model-head code { color: var(--muted); font-size: 10px; }
+.health-model-mark {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  background: #edf3f0;
+  color: #64746e;
+}
+.health-model-ok { background: #e7f5ef; color: #0b7258; }
+.health-model-error,
+.health-model-unreachable { background: #fbecea; color: #963c32; }
+.health-kpis {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.health-kpis > span {
+  display: grid;
+  gap: 4px;
+  padding: 9px 10px;
+  border: 1px solid #e0e7e4;
+  border-radius: 6px;
+  background: #fafcfa;
+}
+.health-kpis small { color: var(--muted); font-size: 10px; }
+.health-kpis strong { font: 13px/1.2 "Cascadia Code", monospace; }
+.health-timeline {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 28px;
+  padding: 5px;
+  border-radius: 5px;
+  background: #f4f7f5;
+}
+.health-tick { flex: 1 1 4px; min-width: 3px; border-radius: 2px; background: #b7c3be; }
+.health-tick-ok { background: #26906e; }
+.health-tick-error,
+.health-tick-unreachable { background: #c6584d; }
+.health-tick-unchecked { background: #c5cec9; }
+.health-timeline-empty { color: var(--muted); font-size: 11px; }
+.health-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(220px, .8fr);
+  gap: 16px;
+}
+.health-events { display: grid; gap: 5px; }
+.health-event {
+  display: grid;
+  grid-template-columns: auto 76px 86px 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  min-height: 26px;
+  color: #44544e;
+  font-size: 10px;
+}
+.health-event > span:nth-child(2),
+.health-event > span:nth-child(4) { font-family: "Cascadia Code", monospace; }
+.health-recovery,
+.health-incident { display: inline-flex; align-items: center; gap: 4px; }
+.health-recovery { color: #0c7258; }
+.health-incident { color: #9a4037; }
+.health-failures { display: grid; align-content: start; gap: 7px; }
+.health-failures > strong { font-size: 12px; }
+.health-failures > span { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 10px; }
+.health-failures b { color: #8c4038; }
+.health-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 9px;
+  border-top: 1px solid #edf1ef;
+  color: var(--muted);
+  font-size: 10px;
+}
+@media (max-width: 900px) {
+  .audit-view-bar { grid-template-columns: 1fr 1fr; }
+  .audit-view-picker,
+  .audit-view-save { grid-column: span 1; }
+  .health-details { grid-template-columns: 1fr; }
+}
+@media (max-width: 620px) {
+  .dataset-import-dialog { width: 100vw; max-width: 100vw; }
+  .dataset-import-body { padding: 14px; }
+  .audit-view-bar { grid-template-columns: 1fr; }
+  .audit-export-actions .button { flex: 1; }
+  .usage-chart { grid-auto-columns: 38px; }
+  .usage-desktop-table { display: none; }
+  .usage-mobile-list { display: grid; gap: 8px; }
+  .usage-mobile-list article {
+    display: grid;
+    gap: 8px;
+    padding: 11px;
+    border: 1px solid #dce4e0;
+    border-radius: 6px;
+  }
+  .usage-mobile-list header,
+  .usage-mobile-list footer,
+  .usage-mobile-list article > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .usage-mobile-list header strong { overflow-wrap: anywhere; font-size: 12px; }
+  .usage-mobile-list header span { flex: none; color: var(--muted); font-size: 10px; }
+  .usage-mobile-list code { overflow-wrap: anywhere; color: var(--muted); font-size: 9px; }
+  .usage-mobile-list article > div span,
+  .usage-mobile-list footer span { display: grid; gap: 2px; color: var(--muted); font-size: 9px; }
+  .usage-mobile-list b { color: var(--ink); font: 11px/1.2 "Cascadia Code", monospace; }
+  .usage-mobile-list footer { padding-top: 7px; border-top: 1px solid #edf1ef; }
+  .health-model { padding: 14px; }
+  .health-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .health-event { grid-template-columns: auto 66px 74px 1fr; }
+  .health-event .mono { display: none; }
+  .health-foot { align-items: flex-start; flex-direction: column; }
+}

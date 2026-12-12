@@ -1,9 +1,10 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { Activity, Download, Info, Loader2, Play, ShieldCheck, Target } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, Loader2, Play, Trash2, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { api } from "../api/client";
 import type { EvaluationTask } from "../api/types";
+import { DatasetImportDialog } from "../components/DatasetImportDialog";
 import { EmptyState, Pagination, Panel, StatusDot, formatMs, formatScore } from "../components/ui";
 import { useWords } from "../words";
 import { useI18n } from "../i18n";
@@ -11,6 +12,7 @@ import { useI18n } from "../i18n";
 export function EvaluationPage() {
   const { t, value } = useI18n();
   const { w } = useWords();
+  const queryClient = useQueryClient();
   const datasets = useQuery({ queryKey: ["datasets"], queryFn: api.datasets });
   const backends = useQuery({ queryKey: ["backends"], queryFn: api.backends });
   const policies = useQuery({ queryKey: ["policies"], queryFn: api.policies });
@@ -20,6 +22,7 @@ export function EvaluationPage() {
   const [backendId, setBackendId] = useState("");
   const [policyId, setPolicyId] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [page, setPage] = useState(0);
   const pageSize = 10;
   const history = useQuery({
@@ -63,8 +66,17 @@ export function EvaluationPage() {
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
   });
+  const removeDataset = useMutation({
+    mutationFn: api.deleteDataset,
+    onSuccess: (_, id) => {
+      void queryClient.invalidateQueries({queryKey: ["datasets"]});
+      if (datasetId === id) setDatasetId("jbb-harmful");
+    },
+  });
   const selectedTask: EvaluationTask | undefined = detail.data;
   const total = history.data?.total ?? 0;
+  const builtinDatasets = datasets.data?.datasets.filter((dataset) => dataset.source !== "custom") ?? [];
+  const customDatasets = datasets.data?.datasets.filter((dataset) => dataset.source === "custom") ?? [];
   const progressPercent = selectedTask
     ? Math.min(100, (selectedTask.progress.completed / Math.max(1, selectedTask.progress.total)) * 100)
     : 0;
@@ -77,23 +89,17 @@ export function EvaluationPage() {
           <h1>{t("evaluations")}</h1>
           <p className="page-subtitle">{t("evalSubtitle")} {t("evalDisclaimer")}</p>
         </div>
+        <button className="button" onClick={() => setImportOpen(true)}>
+          <Upload size={15}/>{w("导入自定义集", "Import custom dataset")}
+        </button>
       </header>
 
-      <section className="evaluation-purpose">
-        <span className="evaluation-purpose-icon"><Target size={20}/></span>
-        <div>
-          <h2>{w("这个功能能做什么？", "What this evaluation does")}</h2>
-          <p>{w(
-            "使用带安全标签的样本，评估本地评分模型与当前策略在输入阶段的检测效果。",
-            "Run labeled samples through the local scorer and current policy to measure input-stage detection quality.",
-          )}</p>
-        </div>
-        <div className="evaluation-purpose-points">
-          <span><ShieldCheck size={14}/>{w("比较安全与不安全样本是否被正确识别", "Compare detection on safe and unsafe samples")}</span>
-          <span><Activity size={14}/>{w("查看准确率、漏报、误报、覆盖率和评分延迟", "Inspect accuracy, misses, false positives, coverage and latency")}</span>
-          <span><Info size={14}/>{w("仅评测输入侧筛查，不代表完整越狱成功率", "Measures input screening only, not a complete jailbreak success rate")}</span>
-        </div>
-      </section>
+      <div className="page-context">
+        {w(
+          "输入侧筛查评测 · 比较评分模型与策略的召回、误报、覆盖率和评分延迟",
+          "Input-screening evaluation · Compare recall, false positives, coverage and scorer latency",
+        )}
+      </div>
 
       {datasets.isError && <div className="error-box" role="alert">
         {w("无法读取数据集列表，请重试。", "Datasets could not be loaded. Try again.")}
@@ -110,11 +116,20 @@ export function EvaluationPage() {
               <div className="field">
                 <label htmlFor="evaluation-dataset">{t("dataset")}</label>
                 <select id="evaluation-dataset" value={datasetId} onChange={(event) => setDatasetId(event.target.value)}>
-                  {datasets.data?.datasets.map((dataset) => (
-                  <option key={dataset.id} value={dataset.id} disabled={!dataset.available}>
-                      {dataset.id} ({dataset.sample_count ?? t("unavailable")})
-                    </option>
-                  ))}
+                  {builtinDatasets.length > 0 && <optgroup label={w("内置数据集", "Built-in datasets")}>
+                    {builtinDatasets.map((dataset) => (
+                      <option key={dataset.id} value={dataset.id} disabled={!dataset.available}>
+                        {dataset.id} ({dataset.sample_count ?? t("unavailable")})
+                      </option>
+                    ))}
+                  </optgroup>}
+                  {customDatasets.length > 0 && <optgroup label={w("自定义数据集", "Custom datasets")}>
+                    {customDatasets.map((dataset) => (
+                      <option key={dataset.id} value={dataset.id}>
+                        {dataset.name || dataset.id} ({dataset.sample_count ?? 0})
+                      </option>
+                    ))}
+                  </optgroup>}
                 </select>
               </div>
               <div className="field">
@@ -262,10 +277,27 @@ export function EvaluationPage() {
             <div className="stack">
               {datasets.data?.datasets.map((dataset) => (
                 <div key={dataset.id} className="inline" style={{ justifyContent: "space-between" }}>
-                  <span className="inline"><StatusDot status={dataset.available ? "ok" : "muted"} /> {dataset.id}</span>
+                  <span className="inline">
+                    <StatusDot status={dataset.available ? "ok" : "muted"} />
+                    <span>{dataset.source === "custom" ? dataset.name || dataset.id : dataset.id}</span>
+                    {dataset.source === "custom" && <span className="dataset-source-badge">{w("自定义", "Custom")}</span>}
+                  </span>
+                  <span className="action-line">
                     <span className="mono">{dataset.sample_count ?? "—"} {t("sampleCount")}</span>
+                    {dataset.source === "custom" && <button type="button" className="icon-button danger-icon"
+                      title={w("删除数据集", "Delete dataset")} aria-label={w("删除数据集", "Delete dataset")}
+                      disabled={removeDataset.isPending}
+                      onClick={() => {
+                        if (window.confirm(w(`删除自定义数据集“${dataset.name || dataset.id}”？`, `Delete custom dataset "${dataset.name || dataset.id}"?`))) {
+                          removeDataset.mutate(dataset.id);
+                        }
+                      }}><Trash2 size={13}/></button>}
+                  </span>
                 </div>
               ))}
+              {removeDataset.isError && <div className="error-box" role="alert">
+                {w("删除数据集失败，请重试。", "The dataset could not be deleted. Try again.")}
+              </div>}
             </div>
           </Panel>
           <Panel title={t("frequentMisses")} aside={<span className="hint">{t("topMissesNote")}</span>}>
@@ -283,6 +315,15 @@ export function EvaluationPage() {
         </div>
       </div>
       <Pagination page={page} total={total} size={pageSize} pending={history.isPending} onChange={setPage} />
+      <DatasetImportDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onCreated={(dataset) => {
+          void queryClient.invalidateQueries({queryKey: ["datasets"]});
+          setDatasetId(dataset.id);
+          setImportOpen(false);
+        }}
+      />
     </div>
   );
 }

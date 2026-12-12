@@ -161,8 +161,12 @@ export type DatasetInfo = {
   id: string;
   filename: string;
   available: boolean;
-  expected_unsafe: boolean;
+  expected_unsafe: boolean | null;
   sample_count: number | null;
+  source?: "builtin" | "custom";
+  name?: string;
+  description?: string;
+  created_at?: string;
 };
 
 export type EvaluationMetrics = {
@@ -238,6 +242,69 @@ export type HistoryItem = {
   action?: string | null;
   first_hit_token?: number | null;
   total_ms?: number | null;
+};
+
+export type UsageBreakdown = {
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  failures: number;
+  failure_rate: number;
+  cost: number;
+  pricing_complete: boolean;
+};
+
+export type UsageReport = {
+  days: number;
+  totals: UsageBreakdown & {
+    priced_tokens: number;
+  };
+  daily: Array<UsageBreakdown & {
+    date: string;
+    priced_tokens: number;
+  }>;
+  by_model: Array<UsageBreakdown & {
+    backend_id: string;
+    model: string;
+    label: string;
+    priced_tokens: number;
+  }>;
+  by_key: Array<UsageBreakdown & {
+    application_id: string;
+    name: string;
+    requests_today: number;
+    requests_per_minute: number;
+    daily_quota: number | null;
+    quota_used_percent: number | null;
+    priced_tokens: number;
+  }>;
+};
+
+export type HealthEvent = {
+  checked_at: string;
+  status: string;
+  latency_ms: number | null;
+  detail?: string | null;
+  source: string;
+  recovered: boolean;
+  incident: boolean;
+};
+
+export type BackendHealthHistory = {
+  backend_id: string;
+  label: string;
+  last_status: string;
+  last_checked_at: string | null;
+  samples: number;
+  availability: number | null;
+  p50_latency_ms: number | null;
+  p95_latency_ms: number | null;
+  failures: number;
+  failure_reasons: Array<{reason: string; count: number}>;
+  incidents: number;
+  recoveries: number;
+  events: HealthEvent[];
 };
 
 export type PlaygroundResult = {

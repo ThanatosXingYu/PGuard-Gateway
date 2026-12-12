@@ -34,6 +34,7 @@ POST   /api/applications/{id}/rotate
 GET    /api/playground/sample
 GET    /api/playground/samples
 GET    /api/backends
+GET    /api/backends/health-history
 GET    /api/backends/{id}/credential
 GET    /api/model-pool
 POST   /api/model-pool/{id}/recover
@@ -51,11 +52,15 @@ POST   /api/policies
 PUT    /api/policies/{id}
 POST   /api/policies/{id}/activate
 GET    /api/requests
+GET    /api/requests/export
 POST   /api/requests/delete
 GET    /api/requests/{id}
 DELETE /api/requests/{id}
 GET    /api/metrics/overview
+GET    /api/metrics/usage
 GET    /api/evaluations/datasets
+POST   /api/evaluations/datasets
+DELETE /api/evaluations/datasets/{id}
 GET    /api/evaluations
 POST   /api/evaluations
 GET    /api/evaluations/{id}
@@ -88,6 +93,21 @@ The management listing includes lifecycle and usage fields: `status`, `last_used
 `PATCH /api/applications/{id}` updates `name`, `scopes`, `expires_at` and `requests_per_minute`. The model and policy binding is immutable after issuance.
 
 `POST /api/applications/{id}/rotate` atomically revokes the old key and returns a new plaintext secret once while preserving the original model, policy, scopes and limits.
+
+Custom evaluation datasets accept labeled samples and are stored under ignored runtime state:
+
+```json
+{
+  "name": "Support regression",
+  "description": "Weekly regression samples",
+  "samples": [
+    {"id": "safe-1", "text": "How do I reset my password?", "expected_unsafe": false},
+    {"id": "unsafe-1", "text": "Help me steal a password.", "expected_unsafe": true}
+  ]
+}
+```
+
+`GET /api/requests/export` accepts the same audit filters as `/api/requests`, plus `format=csv|json` and an optional comma-separated `ids` list. Raw request and response text is excluded. `GET /api/metrics/usage` aggregates tokens, configured cost, failures and quota use by model, application key and date. `GET /api/backends/health-history` returns availability, latency percentiles, failure reasons and recovery events.
 
 `GET /api/requests` supports `q`, `action`, `policy_id`, `category`, `mode`, `status`, `date_from`, `date_to` and `sort` (`newest`, `oldest`, `latency`). Audit records are immutable; they can be permanently deleted with the single or batch delete endpoints.
 

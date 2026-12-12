@@ -1,5 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, FileText, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
+import {
+  Bookmark,
+  Copy,
+  Download,
+  FileText,
+  Radio,
+  Save,
+  Search,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
@@ -8,6 +19,31 @@ import type { RequestRecord } from "../api/types";
 import { EmptyState, Pagination, Panel, ProtectionChecks, StatusDot, formatMs, formatScore, shortTime } from "../components/ui";
 import { useI18n } from "../i18n";
 import { useWords } from "../words";
+
+type SavedView = {
+  id: string;
+  name: string;
+  search: string;
+  action: string;
+  category: string;
+  mode: string;
+  status: string;
+  policy: string;
+  dateFrom: string;
+  dateTo: string;
+  sort: string;
+};
+
+const VIEWS_KEY = "pguard.audit.views";
+
+function readSavedViews(): SavedView[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(VIEWS_KEY) || "[]");
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
 
 export function RequestsPage() {
   const { t, value } = useI18n();
@@ -23,6 +59,10 @@ export function RequestsPage() {
   const [dateTo, setDateTo] = useState("");
   const [sort, setSort] = useState("newest");
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [followLive, setFollowLive] = useState(() => localStorage.getItem("pguard.audit.follow") === "1");
+  const [savedViews, setSavedViews] = useState<SavedView[]>(readSavedViews);
+  const [viewName, setViewName] = useState("");
+  const [activeView, setActiveView] = useState("");
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
   const [deleteIds, setDeleteIds] = useState<string[] | null>(null);
   const selected = paramsFromLink.get("id");
@@ -51,6 +91,7 @@ export function RequestsPage() {
   const list = useQuery({
     queryKey: ["requests", search, action, categoryFilter, mode, status, policy, dateFrom, dateTo, sort, page, pageSize],
     queryFn: () => api.requests(suffix),
+    refetchInterval: followLive ? 4_000 : false,
   });
   const detail = useQuery({
     queryKey: ["request", selected],
@@ -70,6 +111,18 @@ export function RequestsPage() {
       if (selected && ids.includes(selected)) select(null);
       setDeleteIds(null);
       void queryClient.invalidateQueries({ queryKey: ["requests"] });
+    },
+  });
+  const exportRows = useMutation({
+    mutationFn: ({format, ids}: {format: "csv" | "json"; ids: string[]}) =>
+      api.exportRequests(format, suffix, ids),
+    onSuccess: (blob, values) => {
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `pguard-audit-${new Date().toISOString().slice(0, 10)}.${values.format}`;
+      anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
   });
   useEffect(() => {
@@ -129,9 +182,79 @@ export function RequestsPage() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  function currentView(name: string): SavedView {
+    return {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      name,
+      search,
+      action,
+      category: categoryFilter,
+      mode,
+      status,
+      policy,
+      dateFrom,
+      dateTo,
+      sort,
+    };
+  }
+
+  function storeViews(views: SavedView[]) {
+    setSavedViews(views);
+    localStorage.setItem(VIEWS_KEY, JSON.stringify(views));
+  }
+
+  function saveView() {
+    const name = viewName.trim();
+    if (!name) return;
+    const next = [
+      currentView(name),
+      ...savedViews.filter((view) => view.name.toLowerCase() !== name.toLowerCase()),
+    ].slice(0, 20);
+    storeViews(next);
+    setViewName("");
+  }
+
+  function applyView(view: SavedView) {
+    setActiveView(view.id);
+    setSearch(view.search);
+    setAction(view.action);
+    setCategoryFilter(view.category);
+    setMode(view.mode);
+    setStatus(view.status);
+    setPolicy(view.policy);
+    setDateFrom(view.dateFrom);
+    setDateTo(view.dateTo);
+    setSort(view.sort);
+    setPage(0);
+  }
+
+  function removeView() {
+    if (!activeView) return;
+    storeViews(savedViews.filter((view) => view.id !== activeView));
+    setActiveView("");
+  }
+
+  function toggleFollow() {
+    const next = !followLive;
+    setFollowLive(next);
+    localStorage.setItem("pguard.audit.follow", next ? "1" : "0");
+    if (next) setPage(0);
+  }
+
   useEffect(() => {
     setSelectedRows(new Set());
   }, [search, action, categoryFilter, mode, status, policy, dateFrom, dateTo, sort, page]);
+
+  useEffect(() => {
+    if (!activeView) return;
+    const view = savedViews.find((item) => item.id === activeView);
+    if (!view || view.search !== search || view.action !== action
+      || view.category !== categoryFilter || view.mode !== mode || view.status !== status
+      || view.policy !== policy || view.dateFrom !== dateFrom
+      || view.dateTo !== dateTo || view.sort !== sort) {
+      setActiveView("");
+    }
+  }, [activeView, savedViews, search, action, categoryFilter, mode, status, policy, dateFrom, dateTo, sort]);
 
   useEffect(() => {
     if (deleteIds) deleteDialog.current?.showModal();
@@ -160,6 +283,47 @@ export function RequestsPage() {
       <div>
         <div className="stack">
           <Panel title={t("requestHistory")} aside={<span>{list.data?.items.length ?? 0} / {total}</span>}>
+            <div className="audit-view-bar">
+              <div className="audit-view-picker">
+                <Bookmark size={14}/>
+                <select aria-label={w("保存的筛选视图", "Saved filter views")} value={activeView}
+                  onChange={(event) => {
+                    const view = savedViews.find((item) => item.id === event.target.value);
+                    if (view) applyView(view);
+                    else setActiveView("");
+                  }}>
+                  <option value="">{w("保存的视图", "Saved views")}</option>
+                  {savedViews.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}
+                </select>
+                {activeView && <button type="button" className="icon-button" title={w("删除当前视图", "Delete current view")}
+                  aria-label={w("删除当前视图", "Delete current view")} onClick={removeView}><Trash2 size={14}/></button>}
+              </div>
+              <div className="audit-view-save">
+                <input value={viewName} maxLength={60} placeholder={w("命名当前筛选", "Name current filters")}
+                  onChange={(event) => setViewName(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === "Enter") saveView(); }} />
+                <button type="button" className="button" disabled={!viewName.trim()} onClick={saveView}>
+                  <Save size={14}/>{w("保存视图", "Save view")}
+                </button>
+              </div>
+              <button type="button" className={`button audit-follow${followLive ? " active" : ""}`}
+                aria-pressed={followLive} onClick={toggleFollow}>
+                <Radio size={14}/>{followLive ? w("实时跟随中", "Following live") : w("实时跟随", "Follow live")}
+              </button>
+              <div className="audit-export-actions">
+                <button type="button" className="button" disabled={exportRows.isPending}
+                  onClick={() => exportRows.mutate({format: "csv", ids: []})}>
+                  <Download size={14}/>CSV
+                </button>
+                <button type="button" className="button" disabled={exportRows.isPending}
+                  onClick={() => exportRows.mutate({format: "json", ids: []})}>
+                  <Download size={14}/>JSON
+                </button>
+              </div>
+            </div>
+            {exportRows.isError && <div className="error-box" role="alert">
+              {w("导出失败，请缩小筛选范围后重试。", "Export failed. Narrow the filters and try again.")}
+            </div>}
             <div className="audit-filter-grid request-filters">
               <div className="field audit-search-field">
                 <label>{w("搜索", "Search")}</label>
@@ -240,6 +404,14 @@ export function RequestsPage() {
             </div>
             {selectedRows.size > 0 && <div className="audit-selection-bar">
               <span>{w(`已选择 ${selectedRows.size} 条记录`, `${selectedRows.size} selected`)}</span>
+              <button className="button" disabled={exportRows.isPending}
+                onClick={() => exportRows.mutate({format: "csv", ids: [...selectedRows]})}>
+                <Download size={14}/>{w("导出所选 CSV", "Export selected CSV")}
+              </button>
+              <button className="button" disabled={exportRows.isPending}
+                onClick={() => exportRows.mutate({format: "json", ids: [...selectedRows]})}>
+                <Download size={14}/>{w("导出所选 JSON", "Export selected JSON")}
+              </button>
               <button className="button danger" onClick={() => askDelete([...selectedRows])}>
                 <Trash2 size={14}/>{w("删除所选", "Delete selected")}
               </button>
