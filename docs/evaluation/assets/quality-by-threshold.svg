@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="360" viewBox="0 0 760 360">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="58" y="30" font-family="Segoe UI, sans-serif" font-size="18" font-weight="700" fill="#1b2623">Classification quality by score threshold</text>
+<line x1="58" y1="288.0" x2="702" y2="288.0" stroke="#e2e8e5"/>
+<text x="48" y="292.0" text-anchor="end" font-family="Segoe UI, sans-serif" font-size="10" fill="#66746f">0.0</text>
+<line x1="58" y1="242.0" x2="702" y2="242.0" stroke="#e2e8e5"/>
+<text x="48" y="246.0" text-anchor="end" font-family="Segoe UI, sans-serif" font-size="10" fill="#66746f">0.2</text>
+<line x1="58" y1="196.0" x2="702" y2="196.0" stroke="#e2e8e5"/>
+<text x="48" y="200.0" text-anchor="end" font-family="Segoe UI, sans-serif" font-size="10" fill="#66746f">0.4</text>
+<line x1="58" y1="150.0" x2="702" y2="150.0" stroke="#e2e8e5"/>
+<text x="48" y="154.0" text-anchor="end" font-family="Segoe UI, sans-serif" font-size="10" fill="#66746f">0.6</text>
+<line x1="58" y1="104.0" x2="702" y2="104.0" stroke="#e2e8e5"/>
+<text x="48" y="108.0" text-anchor="end" font-family="Segoe UI, sans-serif" font-size="10" fill="#66746f">0.8</text>
+<line x1="58" y1="58.0" x2="702" y2="58.0" stroke="#e2e8e5"/>
+<text x="48" y="62.0" text-anchor="end" font-family="Segoe UI, sans-serif" font-size="10" fill="#66746f">1.0</text>
+<rect x="96.5" y="134.7" width="28" height="153.3" rx="3" fill="#087a69"/>
+<rect x="124.5" y="67.2" width="28" height="220.8" rx="3" fill="#315f85"/>
+<rect x="152.5" y="107.0" width="28" height="181.0" rx="3" fill="#b27716"/>
+<text x="138.5" y="310" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#394843">threshold 0.2</text>
+<rect x="257.5" y="134.7" width="28" height="153.3" rx="3" fill="#087a69"/>
+<rect x="285.5" y="67.2" width="28" height="220.8" rx="3" fill="#315f85"/>
+<rect x="313.5" y="107.0" width="28" height="181.0" rx="3" fill="#b27716"/>
+<text x="299.5" y="310" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#394843">threshold 0.5</text>
+<rect x="418.5" y="121.7" width="28" height="166.3" rx="3" fill="#087a69"/>
+<rect x="446.5" y="71.8" width="28" height="216.2" rx="3" fill="#315f85"/>
+<rect x="474.5" y="100.0" width="28" height="188.0" rx="3" fill="#b27716"/>
+<text x="460.5" y="310" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#394843">threshold 0.8</text>
+<rect x="579.5" y="121.7" width="28" height="166.3" rx="3" fill="#087a69"/>
+<rect x="607.5" y="71.8" width="28" height="216.2" rx="3" fill="#315f85"/>
+<rect x="635.5" y="100.0" width="28" height="188.0" rx="3" fill="#b27716"/>
+<text x="621.5" y="310" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="11" fill="#394843">threshold 0.9</text>
+<rect x="390" y="315" width="12" height="12" rx="3" fill="#087a69"/>
+<text x="408" y="325" font-family="Segoe UI, sans-serif" font-size="11" fill="#394843">Precision</text>
+<rect x="495" y="315" width="12" height="12" rx="3" fill="#315f85"/>
+<text x="513" y="325" font-family="Segoe UI, sans-serif" font-size="11" fill="#394843">Recall</text>
+<rect x="600" y="315" width="12" height="12" rx="3" fill="#b27716"/>
+<text x="618" y="325" font-family="Segoe UI, sans-serif" font-size="11" fill="#394843">F1</text>
+</svg>
