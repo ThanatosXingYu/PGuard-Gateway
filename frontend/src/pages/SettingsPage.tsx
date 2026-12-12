@@ -32,13 +32,16 @@ function SectionHeading({
   description: string;
 }) {
   return (
-    <legend className="settings-section-title">
-      <span className="settings-section-icon"><Icon size={18} /></span>
-      <span>
-        <b>{title}</b>
-        <small>{description}</small>
-      </span>
-    </legend>
+    <>
+      <legend className="settings-sr-only">{title}</legend>
+      <div className="settings-section-title">
+        <span className="settings-section-icon"><Icon size={18} /></span>
+        <span>
+          <b>{title}</b>
+          <small>{description}</small>
+        </span>
+      </div>
+    </>
   );
 }
 
