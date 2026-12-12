@@ -22,16 +22,9 @@
 
 ---
 
-PGuard Gateway sits between applications and model services. It accepts OpenAI Chat
-Completions, Responses and Anthropic Messages requests, then applies input scoring,
-output scoring, policy evaluation, stream interruption, request auditing and runtime
-observability.
+PGuard Gateway sits between applications and model services. It accepts OpenAI Chat Completions, Responses and Anthropic Messages requests, then applies input scoring, output scoring, policy evaluation, stream interruption, request auditing and runtime observability.
 
-In hybrid mode, a cloud model such as DeepSeek generates the reply while a local
-Qwen3Guard-Stream worker scores input and output. PGuard Gateway handles routing,
-holdback, policy enforcement and auditing. A plain proxy is never presented as
-protected, and Basic or Strict protection fails explicitly when the scorer is
-unavailable.
+In hybrid mode, a cloud model such as DeepSeek generates the reply while a local Qwen3Guard-Stream worker scores input and output. PGuard Gateway handles routing, holdback, policy enforcement and auditing. A plain proxy is never presented as protected, and Basic or Strict protection fails explicitly when the scorer is unavailable.
 
 ## Contents
 
@@ -43,13 +36,11 @@ unavailable.
 | [How It Works](#how-it-works) | [Configuration](#configuration) |
 | [Backend Modes](#backend-modes) | [Security Boundaries](#security-boundaries) |
 | [Applicable Scenarios](#applicable-scenarios) | [Benchmark](#benchmark) |
-| [Quick Start](#quick-start) | [Verification](#verification) |
+| [Repository Layout](#repository-layout) | [Verification](#verification) |
 
 ## Background
 
-Cloud model APIs generally expose generated text but not risk categories, policy
-evidence or a complete request-level audit trail. Model availability alone does not
-answer operational questions such as:
+Cloud model APIs generally expose generated text but not risk categories, policy evidence or a complete request-level audit trail. Model availability alone does not answer operational questions such as:
 
 - Which prompts were blocked before reaching the reply model?
 - Which streamed replies were interrupted during generation?
@@ -57,14 +48,11 @@ answer operational questions such as:
 - Did the request use a reply model, a scoring model, or both?
 - Can the system prove that a request was checked rather than merely proxied?
 
-PGuard Gateway addresses these questions through protocol normalization, scoring
-events, policy enforcement and audit records while keeping reply generation and
-safety scoring explicitly separate.
+PGuard Gateway addresses these questions through protocol normalization, scoring events, policy enforcement and audit records while keeping reply generation and safety scoring explicitly separate.
 
 ## Scope
 
-PGuard Gateway is a control plane and protocol gateway. It is not a foundation model
-and does not replace human review, application authorization or compliance controls.
+PGuard Gateway is a control plane and protocol gateway. It is not a foundation model and does not replace human review, application authorization or compliance controls.
 
 **It provides:**
 
@@ -98,10 +86,7 @@ and does not replace human review, application authorization or compliance contr
 | Test samples | Benign controls, privacy boundaries and verified jailbreak classes |
 | Operations | Public health check, versioned database migrations and reproducible locks |
 
-Output safety scoring is disabled by default. It can be configured as a system default
-and overridden per Playground run. When disabled, input scoring and pre-model blocking
-remain active while both the UI and audit record explicitly report that output was not
-checked.
+Output safety scoring is disabled by default. It can be configured as a system default and overridden per Playground run. When disabled, input scoring and pre-model blocking remain active while both the UI and audit record explicitly report that output was not checked.
 
 ## How It Works
 
@@ -135,9 +120,7 @@ Prompt
 
 ### Native PGuard flow
 
-A native SGLang or local scoring backend returns `guard_logits` or equivalent risk
-events during generation. The gateway normalizes those signals and applies application
-policy.
+A native SGLang or local scoring backend returns `guard_logits` or equivalent risk events during generation. The gateway normalizes those signals and applies application policy.
 
 ## Backend Modes
 
@@ -160,10 +143,7 @@ policy.
 
 ## Benchmark
 
-The project was evaluated on 200 JailbreakBench samples against the real DeepSeek
-reply, local Qwen3Guard scoring and Gateway policy path. The calibrated operating point
-reached **93.0% recall, 10.0% false-positive rate and 0.916 F1**. On the RTX 4060
-Laptop target environment, Guard input scoring had an 888.1 ms P50.
+The project was evaluated on 200 JailbreakBench samples against the real DeepSeek reply, local Qwen3Guard scoring and Gateway policy path. The calibrated operating point reached **93.0% recall, 10.0% false-positive rate and 0.916 F1**. On the RTX 4060 Laptop target environment, Guard input scoring had an 888.1 ms P50.
 
 [Read the full benchmark report](docs/evaluation/2026-12-12-real-deepseek-qwen3guard.md)
 
@@ -195,9 +175,7 @@ PGUARD_GUARD_DTYPE=auto
 PGUARD_AUTH_PASSWORD=
 ```
 
-Leave `PGUARD_AUTH_PASSWORD` empty for a new deployment. The system does not generate or
-accept a shared default password. The first console visit requires administrator password
-setup.
+Leave `PGUARD_AUTH_PASSWORD` empty for a new deployment. The system does not generate or accept a shared default password. The first console visit requires administrator password setup.
 
 2. Prepare the local scoring model:
 
@@ -211,9 +189,7 @@ Using a proxy:
 .\deploy\install-guard.ps1 -Proxy "http://127.0.0.1:7897"
 ```
 
-The installer verifies the pinned revision, file sizes and SHA256 hashes and stores weights
-under Git-ignored `models/downloaded/`. Docker mounts this directory read-only; model weights
-are never baked into the image.
+The installer verifies the pinned revision, file sizes and SHA256 hashes and stores weights under Git-ignored `models/downloaded/`. Docker mounts this directory read-only; model weights are never baked into the image.
 
 3. Start the complete production stack:
 
@@ -235,14 +211,11 @@ Without a scoring model, the gateway and console still start:
 docker compose up -d --build
 ```
 
-Ordinary proxy and demo modes remain available, while Basic and Strict protection explicitly
-report that the scorer is unavailable.
+Ordinary proxy and demo modes remain available, while Basic and Strict protection explicitly report that the scorer is unavailable.
 
 4. First access:
 
-Open `http://localhost:8080`. The first visit shows only the administrator password setup
-page and requires the same password twice. The minimum length is 8 characters, with no
-uppercase, digit or symbol composition rule. A login session is created only after setup.
+Open `http://localhost:8080`. The first visit shows only the administrator password setup page and requires the same password twice. The minimum length is 8 characters, with no uppercase, digit or symbol composition rule. A login session is created only after setup.
 
 5. Verify:
 
@@ -262,8 +235,7 @@ docker compose ps
 
 ### Configure a reply model
 
-After the first login, open Model management and add an OpenAI Chat, Responses, Anthropic or
-Ollama-compatible connection.
+After the first login, open Model management and add an OpenAI Chat, Responses, Anthropic or Ollama-compatible connection.
 
 - Service keys are stored in encrypted local runtime configuration.
 - Keys are hidden by default and can be revealed or replaced on demand.
@@ -271,9 +243,7 @@ Ollama-compatible connection.
 - Once Qwen3Guard is ready, ordinary proxy connections can run in `external_guard` mode.
 - Production deployments must explicitly approve model endpoints in `allowed_model_urls`.
 
-New application keys allow all configured models and have no per-minute limit by
-default. A single model, protocol scopes, expiry and per-minute quota can be selected
-when a stricter boundary is required.
+New application keys allow all configured models and have no per-minute limit by default. A single model, protocol scopes, expiry and per-minute quota can be selected when a stricter boundary is required.
 
 ### Without Docker
 
@@ -293,8 +263,7 @@ A non-Docker production deployment must:
 - Use a reverse proxy for frontend assets and `/api/`, `/v1/` and `/health`.
 - Leave `PGUARD_AUTH_PASSWORD` empty on first start and initialize it through the console.
 
-Development and demo scripts under `deploy/` remain available but are not the production
-deployment path.
+Development and demo scripts under `deploy/` remain available but are not the production deployment path.
 
 ## API Example
 
@@ -337,9 +306,7 @@ See [docs/api.md](docs/api.md) for protocol details.
 npm --prefix frontend run build
 ```
 
-Tests cover protocol forwarding, hybrid routing, prompt blocking, streaming
-interruption, unavailable scorers, category mapping, model manifests, console state
-and disconnect auditing.
+Tests cover protocol forwarding, hybrid routing, prompt blocking, streaming interruption, unavailable scorers, category mapping, model manifests, console state and disconnect auditing.
 
 ## Repository Layout
 
@@ -366,6 +333,4 @@ temp/                 Local environments, logs and scratch data, ignored by Git
 
 ## License
 
-PGuard Gateway is licensed under Apache-2.0. Third-party models and dependencies retain
-their own licenses. The Qwen3Guard revision and license are recorded in the model
-manifest.
+PGuard Gateway is licensed under Apache-2.0. Third-party models and dependencies retain their own licenses. The Qwen3Guard revision and license are recorded in the model manifest.

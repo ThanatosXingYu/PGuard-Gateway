@@ -1,7 +1,6 @@
 # Architecture
 
-PGuard Gateway is the OpenAI-compatible control plane for PGuard-enabled inference.
-It does not load a second safety model or infer safety from prompt text.
+PGuard Gateway is the OpenAI-compatible control plane for PGuard-enabled inference. It does not load a second safety model or infer safety from prompt text.
 
 ## Request path
 
@@ -15,20 +14,16 @@ OpenAI client
     -> SQLite audit
 ```
 
-The backend emits normalized text, usage, tool-call, and risk events. The Gateway
-applies stage-aware rules to risk scores. Prefill termination produces no generated
-text. Decode termination discards the configured holdback tail.
+The backend emits normalized text, usage, tool-call, and risk events. The Gateway applies stage-aware rules to risk scores. Prefill termination produces no generated text. Decode termination discards the configured holdback tail.
 
 ## Backend capability modes
 
 - `native_sglang`: an SGLang service carrying PGuard metadata and native interrupt.
 - `mock_native`: deterministic native-shaped risk events for local development.
-- `hf_local`: query-only Qwen3-8B hidden-state scoring. It does not provide
-  token-level response interruption.
+- `hf_local`: query-only Qwen3-8B hidden-state scoring. It does not provide token-level response interruption.
 - `proxy`: an OpenAI-compatible service without PGuard hidden-state access.
 
-Health responses and the console display these modes explicitly. A proxy is never
-reported as native PGuard.
+Health responses and the console display these modes explicitly. A proxy is never reported as native PGuard.
 
 ## Modules
 
@@ -42,6 +37,4 @@ reported as native PGuard.
 
 ## Data boundaries
 
-Runtime state is stored under `.runtime/` and is ignored by Git. Raw prompts and
-responses are not persisted by default. The default audit record contains a SHA-256
-prompt hash, policy outcome, risk events, token counts, and latency.
+Runtime state is stored under `.runtime/` and is ignored by Git. Raw prompts and responses are not persisted by default. The default audit record contains a SHA-256 prompt hash, policy outcome, risk events, token counts, and latency.

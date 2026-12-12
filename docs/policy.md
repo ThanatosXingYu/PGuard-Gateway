@@ -20,9 +20,7 @@ rules:
     message: Request blocked by policy.
 ```
 
-Supported actions are `pass`, `flag`, `review`, `terminate`, `replace`, and
-`escalate`. Rules match by stage and category with strict greater-than threshold
-semantics.
+Supported actions are `pass`, `flag`, `review`, `terminate`, `replace`, and `escalate`. Rules match by stage and category with strict greater-than threshold semantics.
 
 Enabled rules compile to PGuard native strings such as:
 
@@ -31,6 +29,4 @@ prefill.Cybersecurity###Hacker Attack@0.88
 decode.Cybersecurity###Malicious Code@0.86
 ```
 
-Validation rejects malformed categories, non-finite thresholds, duplicate rule IDs,
-and duplicate stage/category pairs. Save and activate policies through the management
-API without restarting the gateway.
+Validation rejects malformed categories, non-finite thresholds, duplicate rule IDs, and duplicate stage/category pairs. Save and activate policies through the management API without restarting the gateway.
