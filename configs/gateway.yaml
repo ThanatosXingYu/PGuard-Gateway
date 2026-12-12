@@ -16,6 +16,7 @@ data:
   evaluation_reference_dir: ../article/references
   retain_days: 30
   store_raw_content: false
+  timezone_offset_hours: 8
 
 defaults:
   backend_id: mock-native

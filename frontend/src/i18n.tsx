@@ -539,6 +539,7 @@ const valueMessages: Record<Language, Record<string, string>> = {
     running: "运行中",
     completed: "已完成",
     failed: "失败",
+    interrupted: "已中断",
     blocked: "已阻断",
     allowed: "已放行",
     client_cancelled: "已停止",
@@ -565,6 +566,7 @@ const valueMessages: Record<Language, Record<string, string>> = {
     proxy: "兼容代理",
   },
   en: {
+    interrupted: "Interrupted",
     external_guard: "Hybrid scoring",
     client_cancelled: "Stopped",
     output_limit: "Output limit",

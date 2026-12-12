@@ -30,6 +30,21 @@ class EvaluationManager:
         self.directory.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self._tasks: dict[str, dict[str, Any]] = {}
+        self._recover_interrupted()
+
+    def _recover_interrupted(self) -> None:
+        interrupted_at = datetime.now(timezone.utc).isoformat()
+        for path in self.directory.glob("*.json"):
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if payload.get("status") not in {"queued", "running"}:
+                continue
+            payload["status"] = "interrupted"
+            payload["error"] = "Evaluation interrupted because the gateway process restarted."
+            payload["completed_at"] = interrupted_at
+            self._save(path.stem, payload)
 
     def _path(self, evaluation_id: str) -> Path:
         return self.directory / f"{evaluation_id}.json"

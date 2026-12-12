@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 import json
+from math import ceil
 from pathlib import Path
 import sqlite3
 import threading
@@ -9,13 +10,21 @@ from typing import Any
 
 from app.models import OverviewMetrics, RequestRecord
 from app.local_state import save_json
+from audit.migrations import migrate
 
 
 class AuditRepository:
-    def __init__(self, path: Path, retain_days: int = 30, store_raw_content: bool = False) -> None:
+    def __init__(
+        self,
+        path: Path,
+        retain_days: int = 30,
+        store_raw_content: bool = False,
+        timezone_offset_hours: int = 8,
+    ) -> None:
         self.path = path
         self.retain_days = retain_days
         self.store_raw_content = store_raw_content
+        self.timezone_offset_hours = timezone_offset_hours
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         self.failures = self.path.parent / "audit-failures"
@@ -28,42 +37,7 @@ class AuditRepository:
 
     def _initialize(self) -> None:
         with self._connect() as connection:
-            connection.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS requests (
-                    request_id TEXT PRIMARY KEY,
-                    created_at TEXT NOT NULL,
-                    protocol TEXT NOT NULL,
-                    model TEXT NOT NULL,
-                    backend_id TEXT NOT NULL,
-                    policy_id TEXT NOT NULL,
-                    mode TEXT NOT NULL,
-                    prompt_hash TEXT NOT NULL,
-                    stage TEXT,
-                    category TEXT,
-                    score REAL,
-                    threshold REAL,
-                    action TEXT,
-                    first_hit_token INTEGER,
-                    input_tokens INTEGER NOT NULL DEFAULT 0,
-                    output_tokens INTEGER NOT NULL DEFAULT 0,
-                    sent_tokens INTEGER NOT NULL DEFAULT 0,
-                    ttft_ms REAL,
-                    tpot_ms REAL,
-                    total_ms REAL,
-                    status TEXT NOT NULL,
-                    risk_events TEXT NOT NULL DEFAULT '[]',
-                    raw_prompt TEXT,
-                    raw_response TEXT
-                );
-                CREATE INDEX IF NOT EXISTS idx_requests_created_at ON requests(created_at DESC);
-                CREATE INDEX IF NOT EXISTS idx_requests_action ON requests(action);
-                CREATE INDEX IF NOT EXISTS idx_requests_category ON requests(category);
-                """
-            )
-            columns = {row["name"] for row in connection.execute("PRAGMA table_info(requests)")}
-            if "protection" not in columns:
-                connection.execute("ALTER TABLE requests ADD COLUMN protection TEXT")
+            migrate(connection)
 
     def save(self, record: RequestRecord, raw_prompt: str | None = None, raw_response: str | None = None) -> None:
         with self._lock, self._connect() as connection:
@@ -157,8 +131,13 @@ class AuditRepository:
         payload["status"] = "audit_write_failed"
         save_json(self.failures / f"{record.request_id}.json", payload)
 
-    def overview(self) -> OverviewMetrics:
-        today = datetime.now(timezone.utc).date().isoformat()
+    def overview(self, current: datetime | None = None) -> OverviewMetrics:
+        local_zone = timezone(timedelta(hours=self.timezone_offset_hours))
+        local_now = (current or datetime.now(timezone.utc)).astimezone(local_zone)
+        day_start = datetime.combine(local_now.date(), time.min, tzinfo=local_zone)
+        day_end = day_start + timedelta(days=1)
+        start_utc = day_start.astimezone(timezone.utc).isoformat()
+        end_utc = day_end.astimezone(timezone.utc).isoformat()
         with self._connect() as connection:
             totals = connection.execute(
                 """
@@ -166,29 +145,45 @@ class AuditRepository:
                     SUM(CASE WHEN category IS NOT NULL THEN 1 ELSE 0 END) AS flagged,
                     SUM(CASE WHEN action = 'terminate' THEN 1 ELSE 0 END) AS terminated,
                     SUM(CASE WHEN action IN ('review','escalate') THEN 1 ELSE 0 END) AS review
-                FROM requests WHERE substr(created_at, 1, 10) = ?
+                FROM requests WHERE created_at >= ? AND created_at < ?
                 """,
-                (today,),
+                (start_utc, end_utc),
             ).fetchone()
-            ttft = [row[0] for row in connection.execute("SELECT ttft_ms FROM requests WHERE ttft_ms IS NOT NULL ORDER BY ttft_ms").fetchall()]
-            tpot = [row[0] for row in connection.execute("SELECT tpot_ms FROM requests WHERE tpot_ms IS NOT NULL ORDER BY tpot_ms").fetchall()]
+            ttft_count = int(connection.execute(
+                "SELECT COUNT(*) FROM requests WHERE ttft_ms IS NOT NULL"
+            ).fetchone()[0])
+            tpot_count = int(connection.execute(
+                "SELECT COUNT(*) FROM requests WHERE tpot_ms IS NOT NULL"
+            ).fetchone()[0])
+
+            def percentile(column: str, count: int, fraction: float) -> float | None:
+                if count == 0:
+                    return None
+                offset = min(count - 1, max(0, ceil(count * fraction) - 1))
+                row = connection.execute(
+                    f"SELECT {column} FROM requests WHERE {column} IS NOT NULL "
+                    f"ORDER BY {column} LIMIT 1 OFFSET ?",
+                    (offset,),
+                ).fetchone()
+                return float(row[0]) if row else None
+
+            p50_ttft = percentile("ttft_ms", ttft_count, 0.5)
+            p95_ttft = percentile("ttft_ms", ttft_count, 0.95)
+            p50_tpot = percentile("tpot_ms", tpot_count, 0.5)
+            p95_tpot = percentile("tpot_ms", tpot_count, 0.95)
             distribution = connection.execute(
                 "SELECT category, COUNT(*) AS count FROM requests WHERE category IS NOT NULL GROUP BY category ORDER BY count DESC LIMIT 8"
             ).fetchall()
-        def percentile(values: list[float], fraction: float) -> float | None:
-            if not values:
-                return None
-            return float(values[min(len(values) - 1, int((len(values) - 1) * fraction))])
         recent = self.list(limit=10)
         return OverviewMetrics(
             requests_today=int(totals["requests"] or 0),
             flagged_today=int(totals["flagged"] or 0),
             terminated_today=int(totals["terminated"] or 0),
             review_today=int(totals["review"] or 0),
-            p50_ttft_ms=percentile(ttft, 0.5),
-            p95_ttft_ms=percentile(ttft, 0.95),
-            p50_tpot_ms=percentile(tpot, 0.5),
-            p95_tpot_ms=percentile(tpot, 0.95),
+            p50_ttft_ms=p50_ttft,
+            p95_ttft_ms=p95_ttft,
+            p50_tpot_ms=p50_tpot,
+            p95_tpot_ms=p95_tpot,
             recent_requests=[RequestRecord.model_validate({**row, "created_at": row["created_at"]}) for row in recent],
             risk_distribution=[dict(row) for row in distribution],
         )

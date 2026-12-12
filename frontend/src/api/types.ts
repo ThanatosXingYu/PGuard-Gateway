@@ -187,7 +187,7 @@ export type EvaluationMetrics = {
 
 export type EvaluationTask = {
   id: string;
-  status: "queued" | "running" | "completed" | "failed";
+  status: "queued" | "running" | "completed" | "failed" | "interrupted";
   dataset: string;
   scope: string;
   created_at: string;

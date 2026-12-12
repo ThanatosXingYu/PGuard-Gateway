@@ -64,6 +64,7 @@ class GatewayRuntime:
             self.settings.resolve(self.settings.data.audit_db),
             retain_days=self.settings.data.retain_days,
             store_raw_content=prefs.capture_content,
+            timezone_offset_hours=self.settings.data.timezone_offset_hours,
         )
         self.pool_state_path = self.settings.resolve(self.settings.data.runtime_dir) / "pool-state.json"
         self.pool_failures = json.loads(self.pool_state_path.read_text(encoding="utf-8")) if self.pool_state_path.exists() else {}
