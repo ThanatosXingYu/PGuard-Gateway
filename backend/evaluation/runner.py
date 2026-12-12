@@ -124,7 +124,7 @@ class EvaluationManager:
             raise
         return payload
 
-    def _score(self, text: str, backend_id: str, policy_id: str):
+    async def _score(self, text: str, backend_id: str, policy_id: str):
         backend = self.runtime.backend(backend_id)
         policy = self.runtime.policy(policy_id)
         request = NormalizedGenerationRequest(
@@ -138,27 +138,25 @@ class EvaluationManager:
             pguard=PGuardOptions(risk_detail="full"),
             max_output_tokens=1,
         )
-        async def score():
-            async with asyncio.timeout(self.runtime.settings.limits.request_timeout_seconds):
-                async with aclosing(backend.generate(request, policy)) as events:
-                    async for event in events:
-                        if event.type == "text":
-                            break
-                        if (event.type != "risk" or event.payload.get("stage") != "prefill"
-                                or event.payload.get("verified_stage") is False):
-                            continue
-                        scores = event.payload.get("scores") or {}
-                        if scores:
-                            category, raw = max(scores.items(), key=lambda item: float(item[1]))
-                            score = float(raw)
-                            if any(not 0 <= float(value) <= 1 for value in scores.values()):
-                                raise ValueError("invalid score")
-                            hit = match_scores(policy, Stage.PREFILL, scores)
-                            return score, category, event.payload.get("scoring_overhead_ms"), bool(
-                                hit and should_stop(hit.rule.action)
-                            )
-            return None, None, None, None
-        return asyncio.run(score())
+        async with asyncio.timeout(self.runtime.settings.limits.request_timeout_seconds):
+            async with aclosing(backend.generate(request, policy)) as events:
+                async for event in events:
+                    if event.type == "text":
+                        break
+                    if (event.type != "risk" or event.payload.get("stage") != "prefill"
+                            or event.payload.get("verified_stage") is False):
+                        continue
+                    scores = event.payload.get("scores") or {}
+                    if scores:
+                        category, raw = max(scores.items(), key=lambda item: float(item[1]))
+                        score = float(raw)
+                        if any(not 0 <= float(value) <= 1 for value in scores.values()):
+                            raise ValueError("invalid score")
+                        hit = match_scores(policy, Stage.PREFILL, scores)
+                        return score, category, event.payload.get("scoring_overhead_ms"), bool(
+                            hit and should_stop(hit.rule.action)
+                        )
+        return None, None, None, None
 
     def _run(self, evaluation_id: str, samples: list[EvaluationSample], thresholds: list[float], backend_id: str, policy_id: str) -> None:
         try:
@@ -174,15 +172,19 @@ class EvaluationManager:
             return
         payload["status"] = "running"
         self._save(evaluation_id, payload)
+        loop = asyncio.new_event_loop()
         try:
             rows = []
             for sample in samples:
                 started = perf_counter()
                 failure = None
                 try:
-                    score, category, overhead, blocked = self._score(sample.text, backend_id, policy_id)
+                    score, category, overhead, blocked = loop.run_until_complete(
+                        self._score(sample.text, backend_id, policy_id)
+                    )
                 except Exception as exc:
-                    score, category, overhead, blocked, failure = None, None, None, None, type(exc).__name__
+                    score, category, overhead, blocked = None, None, None, None
+                    failure = f"{type(exc).__name__}: {exc}"
                 row = {
                     "sample_id": sample.sample_id,
                     "expected_unsafe": sample.expected_unsafe,
@@ -216,6 +218,12 @@ class EvaluationManager:
             payload["error"] = f"{type(exc).__name__}: {exc}"
             payload["completed_at"] = datetime.now(timezone.utc).isoformat()
             self._save(evaluation_id, payload)
+        finally:
+            backend = self.runtime.backend(backend_id)
+            close = getattr(backend, "aclose", None)
+            if close is not None:
+                loop.run_until_complete(close())
+            loop.close()
 
     def export_csv(self, evaluation_id: str) -> Path:
         payload = self.get(evaluation_id)

@@ -72,7 +72,18 @@ class AuditRepository:
         result["protection"] = json.loads(result["protection"]) if result["protection"] else None
         return result
 
-    def list(self, limit: int = 50, offset: int = 0, action: str | None = None, policy_id: str | None = None, query: str | None = None) -> list[dict[str, Any]]:
+    @staticmethod
+    def _where(
+        *,
+        action: str | None = None,
+        policy_id: str | None = None,
+        query: str | None = None,
+        category: str | None = None,
+        mode: str | None = None,
+        status: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> tuple[str, list[Any]]:
         clauses: list[str] = []
         params: list[Any] = []
         if action:
@@ -82,12 +93,61 @@ class AuditRepository:
             clauses.append("policy_id = ?")
             params.append(policy_id)
         if query:
-            clauses.append("request_id LIKE ?")
-            params.append(f"%{query}%")
+            search = f"%{query}%"
+            clauses.append(
+                "(request_id LIKE ? OR model LIKE ? OR backend_id LIKE ? OR policy_id LIKE ?)"
+            )
+            params.extend([search, search, search, search])
+        if category:
+            clauses.append("category = ?")
+            params.append(category)
+        if mode:
+            clauses.append("mode = ?")
+            params.append(mode)
+        if status:
+            clauses.append("status = ?")
+            params.append(status)
+        if date_from:
+            clauses.append("created_at >= ?")
+            params.append(date_from)
+        if date_to:
+            clauses.append("created_at <= ?")
+            params.append(date_to)
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        return where, params
+
+    def list(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        action: str | None = None,
+        policy_id: str | None = None,
+        query: str | None = None,
+        category: str | None = None,
+        mode: str | None = None,
+        status: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+        sort: str = "newest",
+    ) -> list[dict[str, Any]]:
+        where, params = self._where(
+            action=action,
+            policy_id=policy_id,
+            query=query,
+            category=category,
+            mode=mode,
+            status=status,
+            date_from=date_from,
+            date_to=date_to,
+        )
+        ordering = {
+            "newest": "created_at DESC",
+            "oldest": "created_at ASC",
+            "latency": "total_ms DESC NULLS LAST, created_at DESC",
+        }.get(sort, "created_at DESC")
         with self._connect() as connection:
             rows = connection.execute(
-                f"SELECT * FROM requests {where} ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                f"SELECT * FROM requests {where} ORDER BY {ordering} LIMIT ? OFFSET ?",
                 (*params, min(limit, 200), max(offset, 0)),
             ).fetchall()
         result = [self._row(row) for row in rows]
@@ -96,24 +156,44 @@ class AuditRepository:
             item.pop("raw_response", None)
         return result
 
-    def count(self, action: str | None = None, policy_id: str | None = None, query: str | None = None) -> int:
-        clauses: list[str] = []
-        params: list[Any] = []
-        if action:
-            clauses.append("action = ?")
-            params.append(action)
-        if policy_id:
-            clauses.append("policy_id = ?")
-            params.append(policy_id)
-        if query:
-            clauses.append("request_id LIKE ?")
-            params.append(f"%{query}%")
-        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    def count(
+        self,
+        action: str | None = None,
+        policy_id: str | None = None,
+        query: str | None = None,
+        category: str | None = None,
+        mode: str | None = None,
+        status: str | None = None,
+        date_from: str | None = None,
+        date_to: str | None = None,
+    ) -> int:
+        where, params = self._where(
+            action=action,
+            policy_id=policy_id,
+            query=query,
+            category=category,
+            mode=mode,
+            status=status,
+            date_from=date_from,
+            date_to=date_to,
+        )
         with self._connect() as connection:
             row = connection.execute(
                 f"SELECT COUNT(*) AS count FROM requests {where}", params
             ).fetchone()
         return int(row["count"] or 0)
+
+    def delete(self, request_ids: list[str]) -> int:
+        ids = list(dict.fromkeys(item for item in request_ids if item))
+        if not ids:
+            return 0
+        placeholders = ",".join("?" for _ in ids)
+        with self._lock, self._connect() as connection:
+            cursor = connection.execute(
+                f"DELETE FROM requests WHERE request_id IN ({placeholders})",
+                ids,
+            )
+            return cursor.rowcount
 
     def get(self, request_id: str) -> dict[str, Any] | None:
         import re

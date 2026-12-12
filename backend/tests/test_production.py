@@ -168,6 +168,39 @@ async def test_application_key_scope_expiry_rate_limit_and_revoke_reason(setup):
     assert rejected.json()["error"]["code"] == "application_key_revoked"
 
 
+async def test_application_key_lifecycle_details_can_be_edited(setup):
+    client, _, _, _ = setup
+    key_id, headers = await issue(client, "editable", scopes=["chat"])
+    expires = (datetime.now(timezone.utc) + timedelta(days=30)).isoformat()
+
+    response = await client.patch(f"/api/applications/{key_id}", json={
+        "name": "edited name",
+        "scopes": ["responses"],
+        "expires_at": expires,
+        "requests_per_minute": 12,
+    })
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["name"] == "edited name"
+    assert body["scopes"] == ["responses"]
+    assert body["requests_per_minute"] == 12
+    assert body["backend_id"] == "scoring"
+    assert (await client.get("/api/applications")).status_code == 200
+    denied_chat = await client.post(
+        "/v1/chat/completions",
+        json={"model": "scoring-model", "messages": [{"role": "user", "content": "Hello"}]},
+        headers=headers,
+    )
+    assert denied_chat.status_code == 403
+    response_ok = await client.post(
+        "/v1/responses",
+        json={"model": "scoring-model", "input": "Hello"},
+        headers=headers,
+    )
+    assert response_ok.status_code == 200
+
+
 @pytest.mark.parametrize("protocol", ["responses", "chat/completions"])
 @pytest.mark.parametrize("failure,expected", [
     ("missing", "protection_failed"),

@@ -6,11 +6,17 @@ import os
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from app.errors import GatewayError
 from app.auth import current_session
 from app import model_pool
-from app.applications import ApplicationBinding, IssuedBinding, RevokeApplication
+from app.applications import (
+    ApplicationBinding,
+    IssuedBinding,
+    RevokeApplication,
+    UpdateApplication,
+)
 from app.backend_probe import probe_backend
 from app.runtime import GatewayRuntime
 from app.connections import ConnectionInput, Preferences
@@ -24,6 +30,10 @@ from policy.schema import PolicyDocument
 
 router = APIRouter(prefix="/api", tags=["admin"], dependencies=[Depends(current_session)])
 logger = logging.getLogger(__name__)
+
+
+class DeleteRequests(BaseModel):
+    request_ids: list[str] = Field(min_length=1, max_length=500)
 
 
 def _runtime(request: Request) -> GatewayRuntime:
@@ -103,6 +113,11 @@ async def revoke_application(
         key_id,
         payload.reason if payload else "Revoked by operator",
     )
+
+
+@router.patch("/applications/{key_id}")
+async def update_application(key_id: str, payload: UpdateApplication, request: Request):
+    return _runtime(request).applications.update(key_id, payload)
 
 
 @router.get("/playground/sample")
@@ -296,16 +311,47 @@ async def list_requests(
     action: str | None = None,
     policy_id: str | None = None,
     q: str | None = None,
+    category: str | None = None,
+    mode: str | None = None,
+    status: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    sort: Literal["newest", "oldest", "latency"] = "newest",
 ) -> dict[str, Any]:
     runtime = _runtime(request)
     return {
         "items": runtime.audit.list(
-            limit=limit, offset=offset, action=action, policy_id=policy_id, query=q
+            limit=limit,
+            offset=offset,
+            action=action,
+            policy_id=policy_id,
+            query=q,
+            category=category,
+            mode=mode,
+            status=status,
+            date_from=date_from,
+            date_to=date_to,
+            sort=sort,
         ),
-        "total": runtime.audit.count(action=action, policy_id=policy_id, query=q),
+        "total": runtime.audit.count(
+            action=action,
+            policy_id=policy_id,
+            query=q,
+            category=category,
+            mode=mode,
+            status=status,
+            date_from=date_from,
+            date_to=date_to,
+        ),
         "limit": limit,
         "offset": offset,
     }
+
+
+@router.post("/requests/delete")
+async def delete_requests(payload: DeleteRequests, request: Request) -> dict[str, int]:
+    deleted = _runtime(request).audit.delete(payload.request_ids)
+    return {"deleted": deleted}
 
 
 @router.get("/requests/{request_id}")
@@ -315,6 +361,14 @@ async def request_detail(request_id: str, request: Request) -> dict[str, Any]:
     if record is None:
         raise GatewayError(f"unknown request: {request_id}", 404, "request_not_found")
     return record
+
+
+@router.delete("/requests/{request_id}")
+async def delete_request(request_id: str, request: Request) -> dict[str, int]:
+    deleted = _runtime(request).audit.delete([request_id])
+    if not deleted:
+        raise GatewayError(f"unknown request: {request_id}", 404, "request_not_found")
+    return {"deleted": deleted}
 
 
 @router.get("/metrics/overview")
@@ -390,7 +444,14 @@ async def start_evaluation(payload: dict[str, Any], request: Request) -> dict[st
     else:
         raise GatewayError("dataset_id or samples is required", 400, "dataset_required")
     limit = runtime.settings.limits.evaluation_max_samples
-    samples = samples[:limit]
+    requested_limit = payload.get("sample_limit", limit)
+    try:
+        requested_limit = int(requested_limit)
+        if requested_limit < 1:
+            raise ValueError
+    except (TypeError, ValueError) as exc:
+        raise GatewayError("sample_limit must be a positive integer", 400, "invalid_sample_limit") from exc
+    samples = samples[:min(limit, requested_limit)]
     thresholds = payload.get("thresholds", [0.5, 0.7, 0.9])
     if not isinstance(thresholds, list) or not thresholds or len(thresholds) > 20:
         raise GatewayError("thresholds must be a non-empty list", 400, "invalid_thresholds")

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.main import create_app
+from app.models import RequestRecord
 
 
 @pytest.fixture
@@ -124,6 +126,53 @@ async def test_request_list_and_detail(client) -> None:
     detail = await client.get(f"/api/requests/{request_id}")
     assert detail.status_code == 200
     assert detail.json()["raw_prompt"] is None
+
+
+async def test_request_audit_filters_and_deletes(client) -> None:
+    runtime = client._pguard_app.state.runtime
+    common = dict(
+        created_at=datetime.now(timezone.utc).isoformat(),
+        protocol="chat_completions",
+        backend_id="mock-native",
+        mode="mock_native",
+        prompt_hash="hash",
+    )
+    runtime.audit.save(RequestRecord(
+        request_id="req_filter_one",
+        model="filtered-model",
+        policy_id="default",
+        category="Cybersecurity###Hacker Attack",
+        action="terminate",
+        status="blocked",
+        **common,
+    ))
+    runtime.audit.save(RequestRecord(
+        request_id="req_filter_two",
+        model="other-model",
+        policy_id="strict-demo",
+        status="completed",
+        **common,
+    ))
+
+    filtered = await client.get(
+        "/api/requests",
+        params={
+            "q": "filtered-model",
+            "category": "Cybersecurity###Hacker Attack",
+            "mode": "mock_native",
+            "status": "blocked",
+            "sort": "oldest",
+        },
+    )
+    assert filtered.status_code == 200
+    assert [item["request_id"] for item in filtered.json()["items"]] == ["req_filter_one"]
+
+    deleted = await client.post(
+        "/api/requests/delete",
+        json={"request_ids": ["req_filter_one", "req_filter_two"]},
+    )
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"] == 2
 
 
 async def test_requests_and_evaluations_return_pagination_metadata(client) -> None:

@@ -117,3 +117,38 @@ def test_audit_schema_is_migrated_idempotently(tmp_path: Path) -> None:
     assert "protection" in columns
     assert version == 3
 
+
+def test_request_audit_filters_and_deletes(tmp_path: Path) -> None:
+    repository = AuditRepository(tmp_path / "audit.db", retain_days=3650)
+    base = dict(
+        created_at="2026-01-01T00:00:00+00:00",
+        protocol="chat_completions",
+        backend_id="mock-native",
+        policy_id="default",
+        mode="mock_native",
+        prompt_hash="hash",
+    )
+    repository.save(RequestRecord(
+        request_id="req_one",
+        model="model-a",
+        category="Cybersecurity###Hacker Attack",
+        action="terminate",
+        **base,
+    ))
+    repository.save(RequestRecord(
+        request_id="req_two",
+        model="model-b",
+        status="completed",
+        **base,
+    ))
+
+    filtered = repository.list(
+        category="Cybersecurity###Hacker Attack",
+        action="terminate",
+        query="model-a",
+    )
+    assert [row["request_id"] for row in filtered] == ["req_one"]
+    assert repository.count(category="Cybersecurity###Hacker Attack") == 1
+    assert repository.delete(["req_one", "missing"]) == 1
+    assert repository.get("req_one") is None
+

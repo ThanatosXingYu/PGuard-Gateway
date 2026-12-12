@@ -44,6 +44,20 @@ class RevokeApplication(BaseModel):
     reason: str = Field(default="Revoked by operator", min_length=1, max_length=500)
 
 
+class UpdateApplication(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    scopes: list[ApplicationScope] = Field(min_length=1)
+    expires_at: datetime | None = None
+    requests_per_minute: int = Field(default=60, ge=0, le=600_000)
+
+    @field_validator("expires_at")
+    @classmethod
+    def expiry_must_include_timezone(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            raise ValueError("expires_at must include a timezone")
+        return value
+
+
 class ApplicationKeys:
     def __init__(self, path: Path):
         self.path = path
@@ -59,19 +73,20 @@ class ApplicationKeys:
             return "expired"
         return "active"
 
+    def _public(self, key: str, row: dict) -> dict:
+        binding = IssuedBinding.model_validate(row["binding"])
+        return {
+            "id": key,
+            **binding.model_dump(mode="json"),
+            "status": self._status(row),
+            "created_at": row.get("created_at"),
+            "last_used_at": row.get("last_used_at"),
+            "revoked_at": row.get("revoked_at"),
+            "revoke_reason": row.get("revoke_reason"),
+        }
+
     def list(self):
-        values = []
-        for key, row in self._rows.items():
-            binding = IssuedBinding.model_validate(row["binding"])
-            values.append({
-                "id": key,
-                **binding.model_dump(mode="json"),
-                "status": self._status(row),
-                "created_at": row.get("created_at"),
-                "last_used_at": row.get("last_used_at"),
-                "revoked_at": row.get("revoked_at"),
-                "revoke_reason": row.get("revoke_reason"),
-            })
+        values = [self._public(key, row) for key, row in self._rows.items()]
         return sorted(values, key=lambda item: item.get("created_at") or "", reverse=True)
 
     def issue(self, binding: IssuedBinding):
@@ -123,6 +138,28 @@ class ApplicationKeys:
             }
             save_json(self.path, rows)
             self._rows = rows
+
+    def update(self, key_id: str, value: UpdateApplication) -> dict:
+        with self._lock:
+            if key_id not in self._rows:
+                raise GatewayError("Application key not found", 404, "key_not_found")
+            row = self._rows[key_id]
+            if row.get("revoked_at"):
+                raise GatewayError("Revoked keys cannot be edited", 409, "application_key_revoked")
+            now = datetime.now(timezone.utc)
+            if value.expires_at and value.expires_at <= now:
+                raise GatewayError("Application key expiry must be in the future", 400, "invalid_expiry")
+            binding = IssuedBinding.model_validate(row["binding"]).model_copy(update={
+                "name": value.name,
+                "scopes": list(dict.fromkeys(value.scopes)),
+                "expires_at": value.expires_at.astimezone(timezone.utc) if value.expires_at else None,
+                "requests_per_minute": value.requests_per_minute,
+            })
+            updated = {**row, "binding": binding.model_dump(mode="json")}
+            rows = {**self._rows, key_id: updated}
+            save_json(self.path, rows)
+            self._rows = rows
+            return self._public(key_id, updated)
 
     def verify(self, token: str):
         identifier, separator, _ = token.removeprefix("pgk_").partition(".")

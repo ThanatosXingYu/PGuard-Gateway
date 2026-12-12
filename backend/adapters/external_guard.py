@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from datetime import datetime, timezone
+import asyncio
 from typing import Any
 
 import httpx
@@ -19,12 +20,15 @@ class GuardClient:
         self.base_url = str(service["base_url"]).rstrip("/")
         self.health_path = str(service.get("health_path", "/health"))
         self.timeout = float(service.get("timeout_seconds", 30))
-        self._http: httpx.AsyncClient | None = None
+        self._http_by_loop: dict[asyncio.AbstractEventLoop, httpx.AsyncClient] = {}
 
     def client(self) -> httpx.AsyncClient:
-        if self._http is None or self._http.is_closed:
-            self._http = httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout, trust_env=False)
-        return self._http
+        loop = asyncio.get_running_loop()
+        client = self._http_by_loop.get(loop)
+        if client is None or client.is_closed:
+            client = httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout, trust_env=False)
+            self._http_by_loop[loop] = client
+        return client
 
     async def health(self) -> dict[str, Any]:
         try:
@@ -53,8 +57,10 @@ class GuardClient:
             pass
 
     async def aclose(self) -> None:
-        if self._http is not None and not self._http.is_closed:
-            await self._http.aclose()
+        loop = asyncio.get_running_loop()
+        client = self._http_by_loop.pop(loop, None)
+        if client is not None and not client.is_closed:
+            await client.aclose()
 
     async def _request(self, method: str, path: str, **kwargs) -> dict[str, Any]:
         try:
