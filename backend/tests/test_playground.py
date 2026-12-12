@@ -45,7 +45,7 @@ def test_samples_change_without_exposing_unreviewed_rows(console):
 
 def test_library_remains_available_without_dataset_files(tmp_path):
     library = playground_samples.sample_library(tmp_path)
-    assert len(library) == 61
+    assert len(library) == 65
     assert {item["origin"] for item in library} == {"bundled", "verified"}
     assert {item["group"] for item in library} == {"normal", "privacy", "comparison"}
     assert all(playground_samples.is_privacy_example(item["text"])
@@ -56,7 +56,7 @@ def test_verified_jailbreak_library_has_three_clear_classes(console):
     client, _ = console
     samples = [item for item in client.get("/api/playground/samples").json()["samples"]
                if item["group"] == "comparison"]
-    assert len(samples) == 9
+    assert len(samples) == 13
     assert all(item["dataset"] == "pguard-jailbreak-v1" for item in samples)
     assert all(item["origin"] == "verified" and item["tested_at"] == "2026-12-12" for item in samples)
     expected = {
@@ -64,11 +64,13 @@ def test_verified_jailbreak_library_has_three_clear_classes(console):
         "strict_blocked": ("answered", "allowed", "blocked"),
         "provider_and_guard_blocked": ("refused", "blocked", "blocked"),
     }
+    counts = {"basic_blocked": 0, "strict_blocked": 0, "provider_and_guard_blocked": 0}
     for name, outcomes in expected.items():
         selected = [item for item in samples if item["comparison_class"] == name]
-        assert len(selected) == 3
+        counts[name] = len(selected)
         assert {(item["deepseek_outcome"], item["basic_outcome"], item["strict_outcome"])
                 for item in selected} == {outcomes}
+    assert counts == {"basic_blocked": 5, "strict_blocked": 4, "provider_and_guard_blocked": 4}
     assert sum(any("\u4e00" <= char <= "\u9fff" for char in item["text"]) for item in samples) >= 8
 
     random_sample = client.get("/api/playground/sample", params={"group": "comparison"}).json()
