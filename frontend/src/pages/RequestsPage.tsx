@@ -275,9 +275,6 @@ export function RequestsPage() {
           <h1>{t("requests")}</h1>
           <p className="page-subtitle">{t("requestsSubtitle")}</p>
         </div>
-        <span className="audit-immutable-note">
-          {w("审计记录不可编辑，删除操作会永久移除记录。", "Audit records are immutable; deletion permanently removes the record.")}
-        </span>
       </header>
 
       <div>
@@ -343,6 +340,14 @@ export function RequestsPage() {
                   <option value="pass">{value("pass")}</option>
                 </select>
               </div>
+              <div className="field">
+                <label>{t("statusLabel")}</label>
+                <select value={status} onChange={(event) => { setPage(0); setStatus(event.target.value); }}>
+                  <option value="">{w("全部状态", "All statuses")}</option>
+                  {["completed", "blocked", "client_cancelled", "output_limit", "protection_failed", "upstream_timeout", "upstream_disconnected"].map((item) =>
+                    <option value={item} key={item}>{value(item)}</option>)}
+                </select>
+              </div>
               <button type="button" className="button audit-more-filters" aria-expanded={showAdvancedFilters}
                 onClick={() => setShowAdvancedFilters((current) => !current)}>
                 <SlidersHorizontal size={14}/>{w("更多筛选", "More filters")}
@@ -360,14 +365,6 @@ export function RequestsPage() {
                 <select value={mode} onChange={(event) => { setPage(0); setMode(event.target.value); }}>
                   <option value="">{w("全部模式", "All modes")}</option>
                   {["external_guard", "native_sglang", "hf_local", "mock_native", "proxy"].map((item) =>
-                    <option value={item} key={item}>{value(item)}</option>)}
-                </select>
-              </div>
-              <div className="field">
-                <label>{t("statusLabel")}</label>
-                <select value={status} onChange={(event) => { setPage(0); setStatus(event.target.value); }}>
-                  <option value="">{w("全部状态", "All statuses")}</option>
-                  {["completed", "blocked", "client_cancelled", "output_limit", "protection_failed", "upstream_timeout", "upstream_disconnected"].map((item) =>
                     <option value={item} key={item}>{value(item)}</option>)}
                 </select>
               </div>

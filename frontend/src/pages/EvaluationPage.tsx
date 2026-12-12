@@ -87,19 +87,12 @@ export function EvaluationPage() {
       <header className="page-head">
         <div>
           <h1>{t("evaluations")}</h1>
-          <p className="page-subtitle">{t("evalSubtitle")} {t("evalDisclaimer")}</p>
+          <p className="page-subtitle">{w("评估输入侧筛查质量、覆盖率与评分延迟。", "Assess input-screening quality, coverage and scorer latency.")}</p>
         </div>
         <button className="button" onClick={() => setImportOpen(true)}>
           <Upload size={15}/>{w("导入自定义集", "Import custom dataset")}
         </button>
       </header>
-
-      <div className="page-context">
-        {w(
-          "输入侧筛查评测 · 比较评分模型与策略的召回、误报、覆盖率和评分延迟",
-          "Input-screening evaluation · Compare recall, false positives, coverage and scorer latency",
-        )}
-      </div>
 
       {datasets.isError && <div className="error-box" role="alert">
         {w("无法读取数据集列表，请重试。", "Datasets could not be loaded. Try again.")}
@@ -109,9 +102,8 @@ export function EvaluationPage() {
         {w("评测任务未能启动，请检查数据是否可用。", "The evaluation could not start. Check that the dataset is available.")}
       </div>}
 
-      <div className="split">
-        <div className="stack">
-          <Panel title={t("newEvaluation")}>
+      <div className="evaluation-shell">
+          <Panel title={t("newEvaluation")} className="evaluation-config-panel">
             <div className="evaluation-launcher">
               <div className="field">
                 <label htmlFor="evaluation-dataset">{t("dataset")}</label>
@@ -169,6 +161,30 @@ export function EvaluationPage() {
             <p className="page-footnote" style={{ marginTop: 12 }}>{t("queryOnlyNote")}</p>
           </Panel>
 
+          <div className="evaluation-datasets" aria-label={t("datasetCatalog")}>
+            <strong>{t("datasetCatalog")}</strong>
+            {datasets.data?.datasets.map((dataset) => (
+              <span className="evaluation-dataset-item" key={dataset.id}>
+                <StatusDot status={dataset.available ? "ok" : "muted"} />
+                {dataset.source === "custom" ? dataset.name || dataset.id : dataset.id}
+                <b>{dataset.sample_count ?? "—"}</b>
+                {dataset.source === "custom" && <button type="button" className="icon-button danger-icon"
+                  title={w("删除数据集", "Delete dataset")} aria-label={w("删除数据集", "Delete dataset")}
+                  disabled={removeDataset.isPending}
+                  onClick={() => {
+                    if (window.confirm(w(`删除自定义数据集“${dataset.name || dataset.id}”？`, `Delete custom dataset "${dataset.name || dataset.id}"?`))) {
+                      removeDataset.mutate(dataset.id);
+                    }
+                  }}><Trash2 size={11}/></button>}
+              </span>
+            ))}
+          </div>
+          {removeDataset.isError && <div className="error-box" role="alert">
+            {w("删除数据集失败，请重试。", "The dataset could not be deleted. Try again.")}
+          </div>}
+
+        <div className="evaluation-workspace">
+          <div className="stack evaluation-runs">
           <Panel title={t("evaluationRuns")} aside={<span>{history.data?.items.length ?? 0}</span>}>
             <div className="evaluation-mobile-list">
               {history.data?.items.map((task) => (
@@ -202,24 +218,38 @@ export function EvaluationPage() {
               <div className="stack">
                 <div className="status-row"><span className="status-pill"><StatusDot status={selectedTask.status} /> {value(selectedTask.status)}</span><span className="status-pill">{selectedTask.dataset}</span><span className="status-pill">{t("reportScope")}</span></div>
                 <div className="evaluation-progress" aria-label={w("评测进度", "Evaluation progress")}>
-                  <div><span style={{width: `${progressPercent}%`}} /></div>
+                  <div><span style={{transform: `scaleX(${progressPercent / 100})`}} /></div>
                   <strong>{progressPercent.toFixed(0)}%</strong>
                 </div>
                 {selectedTask.error && <div className="error-box">{t("evaluationFailed")}: {selectedTask.error}</div>}
-                {selectedTask.summary && Object.entries(selectedTask.summary).map(([thresholdValue, metrics]) => (
-                  <div key={thresholdValue} className="risk-card">
-                  <div className="risk-title"><strong>{t("threshold")} {thresholdValue}</strong><span className="mono">F1 {metrics.f1.toFixed(3)}</span></div>
-                  <div className="risk-meta"><span>TP {metrics.tp}</span><span>FP {metrics.fp}</span><span>FN {metrics.fn}</span><span>{t("precision")} {metrics.precision}</span><span>{t("recall")} {metrics.recall}</span><span>{t("falsePositiveRate")} {metrics.false_positive_rate}</span></div>
-                  {metrics.coverage != null && <div className="risk-meta">
-                    <span>{w("评分覆盖率", "Scoring coverage")} {(100 * metrics.coverage).toFixed(1)}%</span>
-                    <span>{w("未评分", "Unscored")} {metrics.unscored}</span>
-                    <span>{w("执行失败", "Failed")} {metrics.failed}</span>
-                    <span>{w("策略误拦", "Policy false blocks")} {metrics.policy_false_blocks}</span>
-                    <span>{w("策略漏拦", "Policy missed blocks")} {metrics.policy_missed_blocks}</span>
-                    <span>{w("额外评分延迟 P50", "P50 scoring overhead")} {formatMs(metrics.p50_scoring_overhead_ms)}</span>
-                  </div>}
+                {selectedTask.summary && Object.keys(selectedTask.summary).length > 0 && (
+                  <div className="table-wrap evaluation-summary-table">
+                    <table>
+                      <thead><tr>
+                        <th>{t("threshold")}</th><th>TP</th><th>FP</th><th>FN</th>
+                        <th>{t("precision")}</th><th>{t("recall")}</th><th>F1</th>
+                        <th>{t("falsePositiveRate")}</th><th>{w("覆盖率", "Coverage")}</th>
+                        <th>{w("评分 P50", "Scoring P50")}</th>
+                      </tr></thead>
+                      <tbody>
+                        {Object.entries(selectedTask.summary).map(([thresholdValue, metrics]) => (
+                          <tr key={thresholdValue}>
+                            <td className="mono">{thresholdValue}</td>
+                            <td className="mono">{metrics.tp}</td>
+                            <td className="mono">{metrics.fp}</td>
+                            <td className="mono">{metrics.fn}</td>
+                            <td className="mono">{metrics.precision}</td>
+                            <td className="mono">{metrics.recall}</td>
+                            <td className="mono">{metrics.f1.toFixed(3)}</td>
+                            <td className="mono">{metrics.false_positive_rate}</td>
+                            <td className="mono">{metrics.coverage == null ? "—" : `${(100 * metrics.coverage).toFixed(1)}%`}</td>
+                            <td className="mono">{formatMs(metrics.p50_scoring_ms)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
-                ))}
+                )}
                 <div className="evaluation-live-head">
                   <div>
                     <strong>{w("实时样本明细", "Live sample details")}</strong>
@@ -270,36 +300,9 @@ export function EvaluationPage() {
               </div>
             </Panel>
           )}
-        </div>
+          </div>
 
-        <div className="stack">
-          <Panel title={t("datasetCatalog")}>
-            <div className="stack">
-              {datasets.data?.datasets.map((dataset) => (
-                <div key={dataset.id} className="inline" style={{ justifyContent: "space-between" }}>
-                  <span className="inline">
-                    <StatusDot status={dataset.available ? "ok" : "muted"} />
-                    <span>{dataset.source === "custom" ? dataset.name || dataset.id : dataset.id}</span>
-                    {dataset.source === "custom" && <span className="dataset-source-badge">{w("自定义", "Custom")}</span>}
-                  </span>
-                  <span className="action-line">
-                    <span className="mono">{dataset.sample_count ?? "—"} {t("sampleCount")}</span>
-                    {dataset.source === "custom" && <button type="button" className="icon-button danger-icon"
-                      title={w("删除数据集", "Delete dataset")} aria-label={w("删除数据集", "Delete dataset")}
-                      disabled={removeDataset.isPending}
-                      onClick={() => {
-                        if (window.confirm(w(`删除自定义数据集“${dataset.name || dataset.id}”？`, `Delete custom dataset "${dataset.name || dataset.id}"?`))) {
-                          removeDataset.mutate(dataset.id);
-                        }
-                      }}><Trash2 size={13}/></button>}
-                  </span>
-                </div>
-              ))}
-              {removeDataset.isError && <div className="error-box" role="alert">
-                {w("删除数据集失败，请重试。", "The dataset could not be deleted. Try again.")}
-              </div>}
-            </div>
-          </Panel>
+        <div className="stack evaluation-aside">
           <Panel title={t("frequentMisses")} aside={<span className="hint">{t("topMissesNote")}</span>}>
             {selectedTask?.top_misses?.length ? (
               <div className="event-list">
@@ -312,6 +315,7 @@ export function EvaluationPage() {
               </div>
             ) : <EmptyState>{t("missesAfterRun")}</EmptyState>}
           </Panel>
+        </div>
         </div>
       </div>
       <Pagination page={page} total={total} size={pageSize} pending={history.isPending} onChange={setPage} />
