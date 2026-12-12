@@ -83,3 +83,13 @@ class GatewayRuntime:
     def resolve_runtime_path(self, path: Path) -> Path:
         return self.settings.resolve(path)
 
+    async def aclose(self) -> None:
+        await self.guard.aclose()
+        closed: set[int] = set()
+        for backend in self.backends.values():
+            close = getattr(backend, "aclose", None)
+            if close is None or id(backend) in closed:
+                continue
+            closed.add(id(backend))
+            await close()
+

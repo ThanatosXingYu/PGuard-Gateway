@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -28,7 +29,14 @@ async def lifespan(app: FastAPI):
         runtime.production,
         runtime_dir / "auth-sessions.json",
     )
-    yield
+    warmup = asyncio.create_task(runtime.guard.status())
+    try:
+        yield
+    finally:
+        if not warmup.done():
+            warmup.cancel()
+        await asyncio.gather(warmup, return_exceptions=True)
+        await runtime.aclose()
 
 
 def create_app() -> FastAPI:

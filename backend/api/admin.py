@@ -30,6 +30,38 @@ def _runtime(request: Request) -> GatewayRuntime:
     return request.app.state.runtime
 
 
+async def _external_guard_status(
+    runtime: GatewayRuntime,
+    backend_id: str,
+    adapter: Any,
+    config: dict[str, Any],
+) -> BackendHealth:
+    guard = await runtime.guard.status()
+    ready = guard["state"] == "ready"
+    return BackendHealth(
+        backend_id=backend_id,
+        label=config.get("label", backend_id),
+        type=config["type"],
+        status="unchecked",
+        mode="external_guard",
+        model=adapter.model,
+        guard_model=guard["model"]["id"],
+        guard_status=guard["state"],
+        guard_device=guard.get("device"),
+        guard_revision=guard["model"]["revision"],
+        query_scoring=ready,
+        capabilities={
+            "chat_completions": True,
+            "responses": config.get("upstream_protocol") == "responses",
+            "sse": True,
+            "risk_events": ready,
+            "query_scoring": ready,
+            "response_scoring": ready,
+            "external_guard": True,
+        },
+    )
+
+
 @router.get("/applications")
 async def list_applications(request: Request):
     return {"applications": _runtime(request).applications.list()}
@@ -99,29 +131,7 @@ async def list_backends(request: Request) -> dict[str, Any]:
             if adapter.mode in {"mock_native", "hf_local"}:
                 status = await adapter.health()
             elif adapter.mode == "external_guard":
-                guard = await runtime.guard.status()
-                status = BackendHealth(
-                    backend_id=backend_id,
-                    label=config.get("label", backend_id),
-                    type=config["type"],
-                    status="unchecked",
-                    mode="external_guard",
-                    model=adapter.model,
-                    guard_model=guard["model"]["id"],
-                    guard_status=guard["state"],
-                    guard_device=guard.get("device"),
-                    guard_revision=guard["model"]["revision"],
-                    query_scoring=guard["state"] == "ready",
-                    capabilities={
-                        "chat_completions": True,
-                        "responses": config.get("upstream_protocol") == "responses",
-                        "sse": True,
-                        "risk_events": guard["state"] == "ready",
-                        "query_scoring": guard["state"] == "ready",
-                        "response_scoring": guard["state"] == "ready",
-                        "external_guard": True,
-                    },
-                )
+                status = await _external_guard_status(runtime, backend_id, adapter, config)
             else:
                 status = BackendHealth(backend_id=backend_id, label=config.get("label", backend_id),
                     type=config["type"], mode=adapter.mode, status="unchecked", model=adapter.model)
@@ -304,8 +314,18 @@ async def request_detail(request_id: str, request: Request) -> dict[str, Any]:
 async def overview(request: Request) -> dict[str, Any]:
     runtime = _runtime(request)
     metrics = runtime.audit.overview()
-    backend = runtime.backend()
-    status = await backend.health()
+    backend_id = runtime.settings.defaults.backend_id
+    backend = runtime.backend(backend_id)
+    status = runtime.checks.get(backend_id)
+    if status is None and backend.mode == "external_guard":
+        status = await _external_guard_status(
+            runtime,
+            backend_id,
+            backend,
+            runtime.backend_configs[backend_id],
+        )
+    elif status is None:
+        status = await backend.health()
     return {
         "backend": status.model_dump(),
         "policy": runtime.policies.list_public(),

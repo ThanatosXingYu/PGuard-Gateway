@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
 from typing import Any
 from urllib.parse import urlparse
 
@@ -31,11 +32,16 @@ class GuardManager:
         self.log_dir = settings.resolve(Path("temp/logs"))
         self._install_process: subprocess.Popen | None = None
         self._worker_process: subprocess.Popen | None = None
+        self._client_instance: GuardClient | None = None
+        self._worker_cache: dict[str, Any] | None = None
+        self._worker_cache_at = 0.0
 
     def _client(self) -> GuardClient:
         if self.adapter_config is None:
             raise GatewayError("External guard is disabled", 503, "guard_disabled")
-        return GuardClient(self.adapter_config)
+        if self._client_instance is None:
+            self._client_instance = GuardClient(self.adapter_config)
+        return self._client_instance
 
     def _installed(self) -> bool:
         if not self.install_marker.is_file():
@@ -59,9 +65,14 @@ class GuardManager:
             return {}
 
     async def status(self) -> dict[str, Any]:
-        worker = await self._client().health() if self.adapter_config else {
-            "status": "disabled", "device": None, "error": None,
-        }
+        if self.adapter_config:
+            now = time.monotonic()
+            if self._worker_cache is None or now - self._worker_cache_at >= 2:
+                self._worker_cache = await self._client().health()
+                self._worker_cache_at = now
+            worker = self._worker_cache
+        else:
+            worker = {"status": "disabled", "device": None, "error": None}
         installed = self._installed()
         progress = self._progress()
         worker_status = str(worker.get("status", "unavailable"))
@@ -160,3 +171,8 @@ class GuardManager:
             return result
         finally:
             await client.close(str(result["session_id"]))
+
+    async def aclose(self) -> None:
+        if self._client_instance is not None:
+            await self._client_instance.aclose()
+            self._client_instance = None

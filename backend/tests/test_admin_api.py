@@ -27,6 +27,21 @@ async def test_admin_backends_and_taxonomy(client) -> None:
     assert len(taxonomy.json()["dimensions"]) == 9
 
 
+async def test_overview_uses_cached_backend_status(client) -> None:
+    runtime = app.state.runtime
+    backend_id = runtime.settings.defaults.backend_id
+    backend = runtime.backend(backend_id)
+    runtime.checks[backend_id] = await backend.health()
+
+    async def fail_if_probed():
+        raise AssertionError("overview must not synchronously probe the reply model")
+
+    backend.health = fail_if_probed
+    response = await client.get("/api/metrics/overview")
+    assert response.status_code == 200
+    assert response.json()["backend"]["backend_id"] == backend_id
+
+
 async def test_policy_upsert_and_hot_activate(client) -> None:
     document = {
         "version": 1,

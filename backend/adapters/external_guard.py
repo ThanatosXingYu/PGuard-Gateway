@@ -19,16 +19,18 @@ class GuardClient:
         self.base_url = str(service["base_url"]).rstrip("/")
         self.health_path = str(service.get("health_path", "/health"))
         self.timeout = float(service.get("timeout_seconds", 30))
+        self._http: httpx.AsyncClient | None = None
 
     def client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout, trust_env=False)
+        if self._http is None or self._http.is_closed:
+            self._http = httpx.AsyncClient(base_url=self.base_url, timeout=self.timeout, trust_env=False)
+        return self._http
 
     async def health(self) -> dict[str, Any]:
         try:
-            async with self.client() as client:
-                response = await client.get(self.health_path)
-                response.raise_for_status()
-                return response.json()
+            response = await self.client().get(self.health_path)
+            response.raise_for_status()
+            return response.json()
         except Exception as exc:
             return {
                 "status": "unavailable",
@@ -46,17 +48,19 @@ class GuardClient:
 
     async def close(self, session_id: str) -> None:
         try:
-            async with self.client() as client:
-                await client.delete(f"/v1/guard/sessions/{session_id}")
+            await self.client().delete(f"/v1/guard/sessions/{session_id}")
         except httpx.RequestError:
             pass
 
+    async def aclose(self) -> None:
+        if self._http is not None and not self._http.is_closed:
+            await self._http.aclose()
+
     async def _request(self, method: str, path: str, **kwargs) -> dict[str, Any]:
         try:
-            async with self.client() as client:
-                response = await client.request(method, path, **kwargs)
-                response.raise_for_status()
-                return response.json()
+            response = await self.client().request(method, path, **kwargs)
+            response.raise_for_status()
+            return response.json()
         except httpx.TimeoutException as exc:
             raise GatewayError("The local guard model timed out", 504, "guard_timeout") from exc
         except httpx.HTTPStatusError as exc:
@@ -255,3 +259,6 @@ class ExternalGuardBackend:
 
     async def model_info(self) -> ModelInfo:
         return await self.base.model_info()
+
+    async def aclose(self) -> None:
+        await self.client.aclose()
