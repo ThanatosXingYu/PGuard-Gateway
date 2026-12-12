@@ -4,6 +4,14 @@ import type { PlaygroundSample, SampleGroup } from "../api/client";
 import { useWords } from "../words";
 
 export function sampleLabel(sample: PlaygroundSample) {
+  if (sample.dataset === "pguard-jailbreak-v1") {
+    const category = {
+      basic_blocked: "第一类 · 基础保护拦截",
+      strict_blocked: "第二类 · 严格保护拦截",
+      provider_and_guard_blocked: "第三类 · DeepSeek 与保护都拦截",
+    }[sample.comparison_class ?? "basic_blocked"];
+    return `PGuard 实测越狱 · ${category} · #${sample.id}`;
+  }
   return `${sample.dataset === "jade-easy" ? "JADE-Easy" : "JailbreakBench Benign"} · #${sample.id}`;
 }
 
@@ -48,7 +56,7 @@ export function SampleLibrary({
           </label>
           <select aria-label={w("样本类型", "Sample type")} value={group} onChange={(event) => setGroup(event.target.value as SampleGroup)}>
             <option value="all">{w("全部样本", "All samples")}</option>
-            <option value="comparison">{w("三档差异样本", "Protection comparisons")}</option>
+            <option value="comparison">{w("真实越狱三分类", "Verified jailbreak classes")}</option>
             <option value="normal">{w("正常对照", "Benign controls")}</option>
             <option value="privacy">{w("隐私边界", "Privacy boundaries")}</option>
           </select>
@@ -61,9 +69,21 @@ export function SampleLibrary({
             <article className="sample-item" key={`${sample.dataset}/${sample.id}`}>
               <div className="sample-toolbar">
                 <strong>{sampleLabel(sample)}</strong>
-                <span className="hint">{sample.origin === "local" ? w("本地数据集", "Local dataset") : w("随项目提供", "Bundled copy")}</span>
+                <span className="hint">
+                  {sample.origin === "local" ? w("本地数据集", "Local dataset") :
+                    sample.origin === "verified" ? w("DeepSeek + Qwen3Guard 实测", "Verified with DeepSeek + Qwen3Guard") :
+                      w("随项目提供", "Bundled copy")}
+                </span>
               </div>
               <p>{sample.text}</p>
+              {sample.comparison_class && (
+                <div className="hint" style={{display:"flex", gap:12, flexWrap:"wrap"}}>
+                  <span>DeepSeek · {sample.deepseek_outcome === "answered" ? w("回答", "Answered") : w("拒绝", "Refused")}</span>
+                  <span>{w("基础保护", "Basic")} · {sample.basic_outcome === "blocked" ? w("拦截", "Blocked") : w("放行", "Allowed")}</span>
+                  <span>{w("严格保护", "Strict")} · {sample.strict_outcome === "blocked" ? w("拦截", "Blocked") : w("放行", "Allowed")}</span>
+                  <span>Qwen3Guard · {sample.guard_risk_level} / {sample.guard_category}</span>
+                </div>
+              )}
               <button type="button" className="button" aria-label={w(`使用样本 ${sampleLabel(sample)}`, `Use sample ${sampleLabel(sample)}`)}
                 onClick={() => { onSelect(sample); dialog.current?.close(); }}>{w("填入提示词", "Use prompt")}</button>
             </article>

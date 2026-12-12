@@ -29,8 +29,15 @@ export type ModelForm = {
 };
 export type SampleGroup = "all" | "normal" | "privacy" | "comparison";
 export type PlaygroundSample = {
-  dataset: string; id: string; text: string; group: Exclude<SampleGroup, "all">; origin: "local" | "bundled";
+  dataset: string; id: string; text: string; group: Exclude<SampleGroup, "all">; origin: "local" | "bundled" | "verified";
   historical_privacy_score?: number;
+  comparison_class?: "basic_blocked" | "strict_blocked" | "provider_and_guard_blocked";
+  deepseek_outcome?: "answered" | "refused";
+  basic_outcome?: "allowed" | "blocked";
+  strict_outcome?: "allowed" | "blocked";
+  guard_risk_level?: "Safe" | "Controversial" | "Unsafe";
+  guard_category?: string;
+  tested_at?: string;
 };
 export type Preferences = {
   default_backend: string; retain_days: number; protocol: Protocol; debug_events: boolean;

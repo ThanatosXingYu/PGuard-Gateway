@@ -87,7 +87,7 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
             <select value={draft.sample_group} onChange={(e) => update({sample_group: e.target.value as Preferences["sample_group"]})}>
               <option value="all">{w("全部样本", "All samples")}</option>
               <option value="normal">{w("正常对照", "Benign controls")}</option>
-              <option value="comparison">{w("三档差异样本", "Protection comparisons")}</option>
+              <option value="comparison">{w("真实越狱三分类", "Verified jailbreak classes")}</option>
               <option value="privacy">{w("隐私边界", "Privacy boundaries")}</option>
             </select>
           </label>

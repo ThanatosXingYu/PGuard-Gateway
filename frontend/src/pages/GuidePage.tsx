@@ -66,8 +66,8 @@ export function GuidePage() {
         [w("打开工作台", "Open Playground"), "/playground"],
       ],
       help: w(
-        "在样本类型中选「三档差异样本」。内置演示会回放历史隐私评分，随项目提供的规则会依次放行、放行和拦截。其他评分后端以当次运行结果为准。",
-        "Choose Protection comparisons in the library. The demo replays historical privacy scores. The bundled rules allow, allow and block across the three levels. Other scoring services use their current results.",
+        "在样本类型中选「真实越狱三分类」。第一类由 DeepSeek 回答，但基础保护和严格保护都会拦截；第二类由 DeepSeek 回答，基础保护放行、严格保护拦截；第三类会被 DeepSeek 拒绝，同时也会被保护策略拦截。样本卡会显示实测结果。",
+        "Choose Verified jailbreak classes. In class one DeepSeek answers but both Basic and Strict block; in class two DeepSeek answers, Basic allows and Strict blocks; in class three DeepSeek refuses and protection also blocks. Each card shows the verified outcome.",
       ),
     },
     {
