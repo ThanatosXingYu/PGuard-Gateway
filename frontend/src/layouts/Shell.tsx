@@ -120,9 +120,8 @@ export function Shell() {
     <div className={"desk" + (collapsed ? " rail" : "")}>
       <a className="skip-link" href="#main-content">{w("跳到主要内容", "Skip to main content")}</a>
       <aside className="desk-side" id="desktop-nav">
-        {brand()}
-        {navigation(collapsed)}
-        <div className="desk-side-foot">
+        <div className="desk-side-head">
+          {brand()}
           <button
             className="desk-collapse"
             aria-controls="desktop-nav"
@@ -136,9 +135,9 @@ export function Shell() {
             }}
           >
             {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
-            <span>{t("collapseSidebar")}</span>
           </button>
         </div>
+        {navigation(collapsed)}
       </aside>
       <div className="desk-body">
         <header className="desk-bar">
