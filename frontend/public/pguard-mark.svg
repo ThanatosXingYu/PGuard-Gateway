@@ -1,21 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="PGuard shield gateway mark">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-label="PGuard prism keyhole mark">
+  <title>PGuard prism keyhole mark</title>
   <defs>
-    <linearGradient id="bg" x1="16" y1="8" x2="112" y2="120" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#0B1714"/>
-      <stop offset=".55" stop-color="#10352D"/>
-      <stop offset="1" stop-color="#087A69"/>
+    <radialGradient id="bg" cx="50%" cy="38%" r="70%">
+      <stop stop-color="#35285B"/>
+      <stop offset=".58" stop-color="#121323"/>
+      <stop offset="1" stop-color="#07080E"/>
+    </radialGradient>
+    <linearGradient id="glass" x1="39" y1="31" x2="119" y2="130" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A7F5FF"/>
+      <stop offset=".38" stop-color="#6874FF"/>
+      <stop offset=".7" stop-color="#D25CFF"/>
+      <stop offset="1" stop-color="#FF7D9B"/>
     </linearGradient>
-    <linearGradient id="edge" x1="35" y1="18" x2="96" y2="111" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#D9FFF2"/>
-      <stop offset=".5" stop-color="#6FE0C1"/>
-      <stop offset="1" stop-color="#2BB998"/>
+    <linearGradient id="shine" x1="55" y1="34" x2="82" y2="102" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity=".75"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
-  <path d="M18 34C18 25.2 25.2 18 34 18h60c8.8 0 16 7.2 16 16v60c0 8.8-7.2 16-16 16H34c-8.8 0-16-7.2-16-16V34Z" fill="none" stroke="#D9FFF2" stroke-opacity=".1"/>
-  <path d="m64 16 36 13.5v29.2c0 25.6-14.7 44.3-36 53.3-21.3-9-36-27.7-36-53.3V29.5L64 16Z" fill="#07110F" fill-opacity=".42" stroke="url(#edge)" stroke-width="3"/>
-  <path d="M47 40h21.8c11.8 0 20.2 8 20.2 19.2 0 11.3-8.4 19.3-20.2 19.3H60V92H47V40Zm13 11v16.5h8.1c5.1 0 8-3.2 8-8.3 0-5-2.9-8.2-8-8.2H60Z" fill="#F7FFFC" fill-rule="evenodd" clip-rule="evenodd"/>
-  <path d="M64 16v13M29 54h10M89 54h10M64 102v6" stroke="#9AF3D9" stroke-width="2.4" stroke-linecap="round" opacity=".9"/>
-  <circle cx="64" cy="105" r="3.5" fill="#9AF3D9"/>
-  <path d="m34 30 8 3.2M94 30l-8 3.2" stroke="#9AF3D9" stroke-width="1.5" stroke-linecap="round" opacity=".45"/>
+  <rect width="160" height="160" rx="30" fill="url(#bg)"/>
+  <path d="M80 22 126 124H34L80 22Z" fill="url(#glass)" stroke="#E7F8FF" stroke-opacity=".5" stroke-width="2"/>
+  <path d="M80 33 51 113l29-31 29 31L80 33Z" fill="#0B0D18" fill-opacity=".56"/>
+  <path d="M80 57c11 0 20 9 20 20 0 8-5 14-11 18l5 22H66l5-22c-6-4-11-10-11-18 0-11 9-20 20-20Z" fill="#F8FFFF"/>
+  <path d="M65 38 80 73 52 111 65 38Z" fill="url(#shine)" opacity=".45"/>
+  <circle cx="80" cy="77" r="7" fill="#3135A3"/>
+  <circle cx="128" cy="32" r="3" fill="#B9F6FF"/>
+  <circle cx="31" cy="124" r="2.5" fill="#FF90B0"/>
 </svg>
