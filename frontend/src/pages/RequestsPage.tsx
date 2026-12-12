@@ -129,7 +129,11 @@ export function RequestsPage() {
                   <div className="risk-meta"><span>{value(current.stage)}</span><span>{value(current.action ?? "allowed")}</span><span>{t("firstHit")} {current.first_hit_token ?? "—"}</span></div>
                 </div>
                 <ProtectionChecks evidence={current.protection}/>
-                {current.protection?.reason && <p className="hint">{w("最终原因", "Final reason")} · {current.protection.reason}</p>}
+                {current.protection?.reason && <p className="hint">
+                  {w("最终原因", "Final reason")} · {current.protection.reason === "output_scoring_disabled"
+                    ? w("输出安全评分已关闭", "Output scoring was disabled")
+                    : current.protection.reason}
+                </p>}
                 {current.protection?.guard?.events?.length ? (
                   <section>
                     <h2 style={{ marginBottom: 8 }}>{w("安全评分记录", "Safety scoring trace")}</h2>

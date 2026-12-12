@@ -19,6 +19,7 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
     default_protection: initial.default_protection,
     sample_on_open: initial.sample_on_open,
     sample_group: initial.sample_group,
+    output_scoring: initial.output_scoring,
     request_page_size: initial.request_page_size,
     max_reply_tokens: initial.max_reply_tokens,
     capture_content:initial.capture_content, relay_timeout:initial.relay_timeout,
@@ -96,6 +97,16 @@ function Defaults({ initial, models, gatewayMax }: { initial: Preferences; model
           <input type="checkbox" checked={draft.streaming} onChange={(e) => update({streaming: e.target.checked})} />
           {w("逐段显示回复", "Stream replies by default")}
         </label>
+        <label className="inline-check">
+          <input type="checkbox" checked={draft.output_scoring} onChange={(e) => update({output_scoring: e.target.checked})} />
+          {w("默认检查模型输出", "Score model output by default")}
+        </label>
+        <small>
+          {w(
+            "关闭后只检查输入和执行前置拦截，不运行输出阶段评分与规则。",
+            "When disabled, input scoring and pre-model blocking still run, but output scoring and output-stage rules do not.",
+          )}
+        </small>
         <label className="inline-check">
           <input type="checkbox" checked={draft.sample_on_open} onChange={(e) => update({sample_on_open: e.target.checked})} />
           {w("打开工作台时填入随机样本", "Prefill a random sample on open")}

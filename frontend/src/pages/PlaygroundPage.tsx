@@ -59,6 +59,8 @@ export function PlaygroundPage() {
   const debugEvents=debugChoice ?? prefs.data?.debug_events ?? true;
   const [streamChoice, setStreaming] = useState<boolean>();
   const streaming = streamChoice ?? prefs.data?.streaming ?? true;
+  const [outputScoringChoice, setOutputScoring] = useState<boolean>();
+  const outputScoring = outputScoringChoice ?? prefs.data?.output_scoring ?? false;
   const [output, setOutput] = useState("");
   const [risks, setRisks] = useState<RiskEvent[]>([]);
   const [result, setResult] = useState<PlaygroundResult | null>(null);
@@ -104,7 +106,12 @@ export function PlaygroundPage() {
     setLastRun({protection, protocol});
     const base = {
       model: selectedBackend?.model || backendId,
-      pguard: { backend: backendId, policy: policyId, debug_events: debugEvents },
+      pguard: {
+        backend: backendId,
+        policy: policyId,
+        debug_events: debugEvents,
+        output_scoring: outputScoring,
+      },
     };
     const maxReply = prefs.data?.max_reply_tokens ?? undefined;
     const payload = protocol !== "responses"
@@ -203,6 +210,8 @@ export function PlaygroundPage() {
       ? w("网关停止继续生成，并发送了规则中的提示。", "The gateway stopped generation and sent the policy message.")
       : summary?.action === "review" || summary?.action === "escalate"
         ? w("网关记录了待复核请求，回答继续发送。", "The gateway marked the request for review and let the reply continue.")
+        : summary?.protection?.output_scoring === false
+          ? w("输出未检查。输入评分和前置规则已生效，输出阶段评分与规则未执行。", "Output was not checked. Input scoring and pre-model rules ran, but output scoring and rules were skipped.")
         : summary?.protection?.prefill === "checked" && summary.protection.decode === "checked"
           ? w("已检查并放行。", "Checked and allowed.")
           : summary ? w("网关放行。部分或全部内容没有经核验。", "Allowed. Some or all content was unverified.") : null;
@@ -279,6 +288,10 @@ export function PlaygroundPage() {
                 <div className="inline" style={{ flexWrap: "wrap" }}>
                   <label className="switch"><input type="checkbox" checked={streaming} onChange={(event) => setStreaming(event.target.checked)} /> {t("streaming")}</label>
                   <label className="switch"><input type="checkbox" checked={debugEvents} onChange={(event) => setDebugEvents(event.target.checked)} /> {t("debugEvents")}</label>
+                  <label className="switch">
+                    <input type="checkbox" checked={outputScoring} onChange={(event) => setOutputScoring(event.target.checked)} />
+                    {w("输出安全评分", "Output scoring")}
+                  </label>
                   <div className="right inline">
                     <button className="button" disabled={busy} onClick={() => { setDraft(""); setOutput(""); setRisks([]); setResult(null); setError(null); setFailedId(undefined); setLastRun(undefined); }}><RotateCcw size={14} /> {t("reset")}</button>
                     <button className="button primary" onClick={run} disabled={busy || !selectedBackend || !available || !prompt.trim()}><Play size={14} /> {busy ? w("正在等待回答…","Waiting for reply…") : t("run")}</button>
@@ -292,6 +305,14 @@ export function PlaygroundPage() {
             </div>
           </Panel>
           {error && <div className="error-box">{error}</div>}
+          {!outputScoring && protection !== "off" && (
+            <p className="hint">
+              {w(
+                "输出未检查：本次仅执行输入评分和前置拦截。",
+                "Output is unchecked: this run only performs input scoring and pre-model blocking.",
+              )}
+            </p>
+          )}
           <Panel title={t("output")} aside={requestId ? <button className="icon-button" title={t("copyRequestId")} onClick={() => copy(requestId)}><Clipboard size={14} /></button> : null}>
             {outcome && <p className={`reply-outcome ${["blocked", "protection_failed"].includes(summary?.status ?? "") ? "blocked" : ""}`} role="status">{outcome}</p>}
             {summary && <ProtectionChecks evidence={summary.protection}/>}

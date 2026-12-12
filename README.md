@@ -130,6 +130,7 @@ PGuard Gateway 是控制面与协议网关，不是新的基础大模型，也�
 - `/v1/messages` Anthropic Messages 兼容转发。
 - 输入阶段先评分，命中终止规则时不调用回复模型。
 - 输出阶段按滚动文本窗口重新分词评分，并在 holdback 范围内停止后续输出。
+- 输出安全评分默认关闭，可在系统设置中修改默认值并在工作台单次覆盖；关闭时仍执行输入评分和前置拦截。
 - 策略动作：`pass`、`flag`、`review`、`terminate`、`replace`、`escalate`。
 - 请求审计：策略、阶段、类别、分数、动作、guard 模型、revision 和延迟。
 - Qwen3Guard 安装、完整性校验、worker 状态和 CPU/GPU 信息。

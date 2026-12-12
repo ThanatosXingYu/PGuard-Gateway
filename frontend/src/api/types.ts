@@ -3,6 +3,7 @@ export type CheckStatus = "checked" | "not_checked" | "failed";
 export type ProtectionEvidence = {
   required: boolean;
   enabled: boolean;
+  output_scoring?: boolean;
   prefill: CheckStatus;
   decode: CheckStatus;
   verified_chunks: number;

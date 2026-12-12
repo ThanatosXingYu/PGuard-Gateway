@@ -128,6 +128,7 @@ revision and guard state.
 - `/v1/messages` Anthropic Messages compatibility.
 - Prompt scoring before reply-model invocation.
 - Rolling output windows, re-tokenization, holdback and generation termination.
+- Output safety scoring is disabled by default, configurable as a system default and overridable per Playground run. Input scoring and pre-model blocking remain active when it is off.
 - Policy actions: `pass`, `flag`, `review`, `terminate`, `replace`, `escalate`.
 - Audit records with policy, stage, category, score, action, guard model, revision and latency.
 - Qwen3Guard installation, checksum verification, worker health and CPU/GPU status.

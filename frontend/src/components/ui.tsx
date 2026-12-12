@@ -88,6 +88,9 @@ export function ProtectionChecks({evidence}: {evidence?: ProtectionEvidence | nu
     <div className="status-row">
       <span className="status-pill">{w("输入", "Input")} · {labels[evidence?.prefill ?? "not_checked"]}</span>
       <span className="status-pill">{w("输出", "Output")} · {labels[evidence?.decode ?? "not_checked"]}</span>
+        {evidence?.output_scoring === false ? (
+          <span className="status-pill">{w("输出评分已关闭", "Output scoring disabled")}</span>
+        ) : null}
       {evidence?.observed_chunks ? <span className="status-pill">
         {w("已核验片段", "Verified chunks")} · {evidence.verified_chunks}/{evidence.observed_chunks}
       </span> : null}

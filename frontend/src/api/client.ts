@@ -42,7 +42,7 @@ export type PlaygroundSample = {
 export type Preferences = {
   default_backend: string; retain_days: number; protocol: Protocol; debug_events: boolean;
   streaming: boolean; default_protection: "basic" | "strict"; sample_on_open: boolean;
-  sample_group: SampleGroup; request_page_size: 10 | 20 | 50; max_reply_tokens: number | null;
+  sample_group: SampleGroup; output_scoring: boolean; request_page_size: 10 | 20 | 50; max_reply_tokens: number | null;
   capture_content:boolean; relay_timeout:number|null; connect_retries:number; empty_retries:number;
   relay_rpm:number; first_output_timeout:number;
   stream_retries:number; retry_ms:number; pool_enabled:boolean; pinned_fallback:boolean;
