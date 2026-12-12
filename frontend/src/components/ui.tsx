@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Inbox } from "lucide-react";
 import type { ReactNode } from "react";
 import { useI18n } from "../i18n";
 import { useWords } from "../words";
@@ -38,11 +38,22 @@ export function StatusDot({ status }: { status: string }) {
         : status === "unreachable" || status === "failed" || status === "blocked"
           ? "red"
           : "muted";
-  return <span className={`status-dot ${color}`} aria-label={status} />;
+  return <span className={`status-dot ${color}`} aria-hidden="true" />;
 }
 
 export function EmptyState({ children }: { children: ReactNode }) {
-  return <div className="empty-state">{children}</div>;
+  return <div className="empty-state"><Inbox size={23}/><div>{children}</div></div>;
+}
+
+export function Skeleton({ lines = 3, panel = false }: { lines?: number; panel?: boolean }) {
+  const { w } = useWords();
+  return (
+    <div className={panel ? "skeleton skeleton-panel" : ""} role="status" aria-label={w("正在加载", "Loading")}>
+      {Array.from({ length: lines }, (_, index) => (
+        <div key={index} className="skeleton skeleton-line" style={{ width: `${Math.max(48, 92 - index * 12)}%` }} />
+      ))}
+    </div>
+  );
 }
 
 export function formatMs(value?: number | null) {

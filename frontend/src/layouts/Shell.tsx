@@ -118,6 +118,7 @@ export function Shell() {
   }
   return (
     <div className={"desk" + (collapsed ? " rail" : "")}>
+      <a className="skip-link" href="#main-content">{w("跳到主要内容", "Skip to main content")}</a>
       <aside className="desk-side" id="desktop-nav">
         {brand()}
         {navigation(collapsed)}
@@ -147,7 +148,10 @@ export function Shell() {
           </button>
           <strong className="crumb">{current}</strong>
           <span className="bar-spacer" />
-          <span className="main-user">{username}</span>
+          <span className="desk-user">
+            <span className="desk-user-avatar">{username?.slice(0, 1).toUpperCase() ?? "P"}</span>
+            <span className="desk-user-name">{username}</span>
+          </span>
           <button className="language-toggle" title={t("language")} onClick={toggleLanguage}>
             <Languages size={15} />
             {language === "zh" ? "EN" : "中文"}
@@ -161,7 +165,7 @@ export function Shell() {
             <LogOut size={15} />
           </button>
         </header>
-        <main className="desk-content">
+        <main className="desk-content" id="main-content">
           <Outlet />
         </main>
       </div>

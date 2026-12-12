@@ -1,4 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Activity, LoaderCircle } from "lucide-react";
+import { useI18n } from "./i18n";
 
 type AuthContextValue = {
   token: string | null;
@@ -12,6 +14,7 @@ const TOKEN_KEY = "pguard.session";
 const USER_KEY = "pguard.user";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const { language } = useI18n();
   const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
   const [username, setUsername] = useState<string | null>(() => localStorage.getItem(USER_KEY));
   const [checking, setChecking] = useState(Boolean(localStorage.getItem(TOKEN_KEY)));
@@ -42,10 +45,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       })
       .catch(() => {
-        localStorage.removeItem(TOKEN_KEY);
-        localStorage.removeItem(USER_KEY);
-        setToken(null);
-        setUsername(null);
+        // A transient gateway or network failure must not erase a persisted session.
+        setToken(savedToken);
+        setUsername(localStorage.getItem(USER_KEY));
       })
       .finally(() => setChecking(false));
     return () => window.removeEventListener("pguard:unauthorized", expireSession);
@@ -92,7 +94,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
   }), [token, username]);
 
-  return <AuthContext.Provider value={value}>{checking ? <div className="session-check" /> : children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={value}>{checking ? (
+    <div className="session-check" role="status" aria-live="polite">
+      <span className="session-check-mark"><Activity size={20}/></span>
+      <LoaderCircle className="spin" size={18}/>
+      <span>{language === "zh" ? "正在恢复会话…" : "Restoring session…"}</span>
+    </div>
+  ) : children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

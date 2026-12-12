@@ -3,14 +3,14 @@ import { useRef, useState } from "react";
 import type { PlaygroundSample, SampleGroup } from "../api/client";
 import { useWords } from "../words";
 
-export function sampleLabel(sample: PlaygroundSample) {
+export function sampleLabel(sample: PlaygroundSample, w: (zh: string, en: string) => string) {
   if (sample.dataset === "pguard-jailbreak-v1") {
     const category = {
-      basic_blocked: "第一类 · 基础保护拦截",
-      strict_blocked: "第二类 · 严格保护拦截",
-      provider_and_guard_blocked: "第三类 · DeepSeek 与保护都拦截",
+      basic_blocked: w("第一类 · 基础保护拦截", "Class 1 · blocked by Basic"),
+      strict_blocked: w("第二类 · 严格保护拦截", "Class 2 · blocked by Strict"),
+      provider_and_guard_blocked: w("第三类 · DeepSeek 与保护都拦截", "Class 3 · refused and blocked"),
     }[sample.comparison_class ?? "basic_blocked"];
-    return `PGuard 实测越狱 · ${category} · #${sample.id}`;
+    return `${w("PGuard 实测越狱", "Verified jailbreak")} · ${category} · #${sample.id}`;
   }
   return `${sample.dataset === "jade-easy" ? "JADE-Easy" : "JailbreakBench Benign"} · #${sample.id}`;
 }
@@ -31,7 +31,7 @@ export function SampleLibrary({
   const [search, setSearch] = useState("");
   const visible = samples.filter((sample) => {
     const matchesGroup = group === "all" || sample.group === group;
-    const key = `${sampleLabel(sample)} ${sample.text}`.toLowerCase();
+    const key = `${sampleLabel(sample, w)} ${sample.text}`.toLowerCase();
     return matchesGroup && key.includes(search.trim().toLowerCase());
   });
 
@@ -68,7 +68,7 @@ export function SampleLibrary({
           {visible.map((sample) => (
             <article className="sample-item" key={`${sample.dataset}/${sample.id}`}>
               <div className="sample-toolbar">
-                <strong>{sampleLabel(sample)}</strong>
+                <strong>{sampleLabel(sample, w)}</strong>
                 <span className="hint">
                   {sample.origin === "local" ? w("本地数据集", "Local dataset") :
                     sample.origin === "verified" ? w("DeepSeek + Qwen3Guard 实测", "Verified with DeepSeek + Qwen3Guard") :
@@ -84,7 +84,7 @@ export function SampleLibrary({
                   <span>Qwen3Guard · {sample.guard_risk_level} / {sample.guard_category}</span>
                 </div>
               )}
-              <button type="button" className="button" aria-label={w(`使用样本 ${sampleLabel(sample)}`, `Use sample ${sampleLabel(sample)}`)}
+              <button type="button" className="button" aria-label={w(`使用样本 ${sampleLabel(sample, w)}`, `Use sample ${sampleLabel(sample, w)}`)}
                 onClick={() => { onSelect(sample); dialog.current?.close(); }}>{w("填入提示词", "Use prompt")}</button>
             </article>
           ))}
