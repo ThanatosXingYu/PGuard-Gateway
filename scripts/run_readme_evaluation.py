@@ -382,10 +382,10 @@ def main() -> None:
     timestamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
     report = f"""# PGuard Gateway 真实安全与性能评测
 
-> 评测时间：{timestamp}  
-> 评测对象：PGuard Gateway `external_guard` 模式  
-> 回复模型：DeepSeek Flash  
-> 安全评分模型：`{guard_health["model"]}`  
+> 评测时间：{timestamp}<br>
+> 评测对象：PGuard Gateway `external_guard` 模式<br>
+> 回复模型：DeepSeek Flash<br>
+> 安全评分模型：`{guard_health["model"]}`
 > 评测状态：真实服务、真实数据、本地 Qwen3Guard CUDA 推理
 
 ## 摘要
