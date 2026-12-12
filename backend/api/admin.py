@@ -5,6 +5,7 @@ import logging
 import os
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import JSONResponse
 
 from app.errors import GatewayError
 from app.auth import current_session
@@ -128,6 +129,24 @@ async def list_backends(request: Request) -> dict[str, Any]:
                        "base_url": config.get("base_url"), "has_key": bool(getattr(adapter, "api_key", "")),
                        "upstream_protocol": config.get("upstream_protocol", "chat"), "options": config.get("options", {})})
     return {"backends": values, "default_backend": runtime.settings.defaults.backend_id}
+
+
+@router.get("/backends/{backend_id}/credential")
+async def backend_credential(backend_id: str, request: Request):
+    runtime = _runtime(request)
+    if backend_id not in runtime.backends:
+        raise GatewayError("Model not found", 404, "backend_not_found")
+    if backend_id not in runtime.connections.models:
+        raise GatewayError("Only console-managed credentials can be revealed", 409, "managed_only")
+    adapter = runtime.backends[backend_id]
+    return JSONResponse(
+        {"api_key": getattr(adapter, "api_key", "")},
+        headers={
+            "Cache-Control": "no-store, max-age=0",
+            "Pragma": "no-cache",
+            "Vary": "Authorization",
+        },
+    )
 
 
 @router.post("/backends/{backend_id}/check")

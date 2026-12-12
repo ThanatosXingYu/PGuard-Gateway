@@ -24,7 +24,12 @@ def test_connection_lifecycle_survives_restart(monkeypatch, tmp_path):
         assert client.get("/api/preferences").json()["default_backend"] == key
         assert client.delete(f"/api/backends/{key}").status_code == 409
     with TestClient(create_app()) as client:
+        assert client.get(f"/api/backends/{key}/credential").status_code == 401
         login(client)
+        credential = client.get(f"/api/backends/{key}/credential")
+        assert credential.status_code == 200
+        assert credential.json() == {"api_key": "unit-test-secret"}
+        assert credential.headers["cache-control"] == "no-store, max-age=0"
         catalog = client.get("/api/backends").json()
         row = next(row for row in catalog["backends"] if row["backend_id"] == key)
         assert row["has_key"] and row["status"] == "unchecked" and row["managed"]

@@ -12,6 +12,8 @@
   position: sticky;
   top: 0;
   height: 100dvh;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   overflow-x: hidden;
   border-right: 1px solid #26312f;
@@ -50,6 +52,36 @@
   text-transform: uppercase;
 }
 .desk-nav { padding: 5px 10px 22px; }
+.desk-side-foot {
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  padding: 12px 10px 16px;
+  border-top: 1px solid #2d3835;
+  background: var(--sidebar);
+}
+.desk-collapse {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 12px;
+  border: 1px solid #31403b;
+  border-radius: 6px;
+  background: #17211f;
+  color: #b9cac4;
+  font-size: 12px;
+  font-weight: 620;
+  text-align: left;
+}
+.desk-collapse:hover,
+.desk-collapse:focus-visible {
+  border-color: #517066;
+  background: #1d2926;
+  color: #fff;
+}
+.desk-collapse svg { flex: none; }
 .desk-group {
   padding: 12px 0;
   border-top: 1px solid #2d3835;
@@ -108,6 +140,9 @@
 .rail .desk-side .desk-brand { justify-content: center; padding-inline: 0; }
 .rail .desk-side .desk-nav a { justify-content: center; padding-inline: 0; }
 .rail .desk-side .desk-group { border-top-color: #2a3532; }
+.rail .desk-side-foot { padding-inline: 10px; }
+.rail .desk-side .desk-collapse { justify-content: center; padding-inline: 0; }
+.rail .desk-side .desk-collapse span { display: none; }
 .rail-tooltip {
   position: fixed;
   transform: translateY(-50%);
@@ -213,7 +248,6 @@
   .desk,
   .desk.rail { display: block; }
   .desk-side,
-  .desk-bar .desk-toggle,
   .rail-tooltip { display: none; }
   .desk-bar .mobile-menu { display: grid; }
   .desk-bar { min-height: 58px; padding: 7px 12px; }

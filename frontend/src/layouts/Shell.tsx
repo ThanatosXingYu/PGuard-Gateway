@@ -122,11 +122,9 @@ export function Shell() {
       <aside className="desk-side" id="desktop-nav">
         {brand()}
         {navigation(collapsed)}
-      </aside>
-      <div className="desk-body">
-        <header className="desk-bar">
+        <div className="desk-side-foot">
           <button
-            className="icon-button desk-toggle"
+            className="desk-collapse"
             aria-controls="desktop-nav"
             aria-expanded={!collapsed}
             title={collapsed ? t("expandSidebar") : t("collapseSidebar")}
@@ -138,7 +136,12 @@ export function Shell() {
             }}
           >
             {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+            <span>{t("collapseSidebar")}</span>
           </button>
+        </div>
+      </aside>
+      <div className="desk-body">
+        <header className="desk-bar">
           <button
             className="icon-button mobile-menu"
             aria-label={w("打开菜单", "Open menu")}

@@ -17,6 +17,8 @@ import {
   Trash2,
   X,
   Download,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -223,8 +225,12 @@ function ModelEditor({
   const [model, setModel] = useState(initial?.model || "");
   const [modelSearch,setModelSearch] = useState("");
   const [key, setKey] = useState("");
+  const [showKey, setShowKey] = useState(false);
+  const [keyLoading, setKeyLoading] = useState(false);
+  const [keyError, setKeyError] = useState("");
   const [clearKey, setClearKey] = useState(false);
   const [makeDefault, setDefault] = useState(false);
+  const canRevealSavedKey = Boolean(initial?.has_key && address === initial.base_url && !clearKey);
   const readCatalog = () => api.discover({
     base_url: address.trim(), api_key: clearKey ? "" : key || undefined, connection_id: initial?.backend_id,
     upstream_protocol: upstreamProtocol, proxy: options.proxy,
@@ -259,6 +265,27 @@ function ModelEditor({
     event.preventDefault();
     save.mutate();
   }
+  async function toggleKeyVisibility() {
+    if (showKey) {
+      setShowKey(false);
+      return;
+    }
+    if (!key && canRevealSavedKey && initial) {
+      setKeyLoading(true);
+      setKeyError("");
+      try {
+        const saved = await api.backendCredential(initial.backend_id);
+        setKey(saved.api_key);
+        setShowKey(true);
+      } catch {
+        setKeyError(w("无法读取已保存的密钥，请稍后重试。", "Could not read the saved key. Try again."));
+      } finally {
+        setKeyLoading(false);
+      }
+      return;
+    }
+    setShowKey(true);
+  }
   return (
     <dialog className="model-sheet" aria-labelledby="model-editor-title" ref={sheet}
       onCancel={event => { event.preventDefault(); close(); }}>
@@ -287,6 +314,8 @@ function ModelEditor({
               onChange={(e) => {
                 setAddress(e.target.value);
                 setKey("");
+                setShowKey(false);
+                setKeyError("");
                 setClearKey(false);
                 latency.reset();
                 discovery.reset();
@@ -300,28 +329,52 @@ function ModelEditor({
           </small>
           <label>
             {w("服务密钥（API Key，按需填写）", "Service key (API Key, if required)")}
-            <input
-              type="password"
-              autoComplete="new-password"
-              disabled={clearKey}
-              value={key}
-              onChange={(e) => {
-                setKey(e.target.value);
-                latency.reset();
-                discovery.reset();
-              }}
-              placeholder={
-                initial?.has_key && address === initial.base_url
-                  ? w("已保存，留空保留", "Saved; leave blank to keep")
-                  : w("本机服务通常可以留空", "Usually optional for local services")
-              }
-            />
+            <div className="password-control model-key-control">
+              <input
+                type={showKey ? "text" : "password"}
+                autoComplete="new-password"
+                disabled={clearKey}
+                value={key}
+                aria-invalid={Boolean(keyError)}
+                onChange={(e) => {
+                  setKey(e.target.value);
+                  setKeyError("");
+                  latency.reset();
+                  discovery.reset();
+                }}
+                placeholder={
+                  canRevealSavedKey
+                    ? "****************"
+                    : w("本机服务通常可以留空", "Usually optional for local services")
+                }
+              />
+              <button
+                type="button"
+                className="icon-button"
+                disabled={clearKey || keyLoading}
+                aria-pressed={showKey}
+                aria-label={showKey ? w("隐藏服务密钥", "Hide service key") : w("显示服务密钥", "Show service key")}
+                title={showKey ? w("隐藏服务密钥", "Hide service key") : w("显示服务密钥", "Show service key")}
+                onClick={() => void toggleKeyVisibility()}
+              >
+                {keyLoading ? <Loader2 className="spin" size={16}/> : showKey ? <EyeOff size={16}/> : <Eye size={16}/>}
+              </button>
+            </div>
+            {canRevealSavedKey && (
+              <small>{w(
+                "已保存的密钥默认隐藏；点击右侧按钮显示，或直接输入新密钥覆盖。",
+                "The saved key is hidden by default. Use the button to reveal it, or enter a replacement.",
+              )}</small>
+            )}
+            {keyError && <small role="alert" className="bad-text">{keyError}</small>}
           </label>
           {initial?.has_key && address === initial.base_url && (
             <label className="inline-check">
               <input type="checkbox" checked={clearKey} onChange={(e) => {
                 setClearKey(e.target.checked);
                 setKey("");
+                setShowKey(false);
+                setKeyError("");
                 latency.reset();
                 discovery.reset();
               }}/>

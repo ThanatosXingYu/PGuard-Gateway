@@ -111,6 +111,10 @@ export const api = {
     method: "POST", body: JSON.stringify(data),
   }),
   revokeApplication: (id: string) => request<void>(`/api/applications/${encodeURIComponent(id)}`, {method:"DELETE"}),
+  backendCredential: (id: string) => request<{api_key: string}>(
+    `/api/backends/${encodeURIComponent(id)}/credential`,
+    {cache:"no-store"},
+  ),
   saveModel: (id: string | undefined, data: ModelForm) => request<{id:string}>(id ? "/api/backends/" + id : "/api/backends",
     {method:id ? "PUT" : "POST", body:JSON.stringify(data)}),
   removeModel: (id: string) => request<void>("/api/backends/" + id, {method:"DELETE"}),
